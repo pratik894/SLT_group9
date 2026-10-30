@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+runs/
+data/
+data_raw/
+*.pt
+*.npy
+*.aux
+*.log
+*.out
