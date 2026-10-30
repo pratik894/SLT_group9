@@ -1,6 +1,8 @@
 # STL_group9
 
+## Project 46: When do optimizers learn different functions?
 
+Anthony Wang and Pratik Bhandari, Group 09, 9.520/6.7910 Fall 2026.
 Code and CPU-scale results for weeks 1 to 3 (up to the Oct 30 checkpoint).
 
 ## Layout
@@ -16,7 +18,7 @@ Code and CPU-scale results for weeks 1 to 3 (up to the Oct 30 checkpoint).
 - `figures/`: all figures plus `analysis.json` (every curve) and `summary.json` (onsets, final losses)
 - `results/`: per-run `eval.json`, `log.json`, `args.json`, the LR sweep logs, and `sanity.json`
 
-Checkpoints and probe log-prob arrays (~6 GB) are not included; rerun the scripts to regenerate them.
+The checkpoint report is `checkpoint.tex` / `checkpoint.pdf`. Checkpoints and probe log-prob arrays (~6 GB) are not included; rerun the scripts to regenerate them.
 
 ## Setup
 `pip install torch numpy matplotlib tokenizers scipy` (plus `datasets` for TinyStories).
