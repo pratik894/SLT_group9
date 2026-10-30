@@ -1,0 +1,31 @@
+{
+ "data": "data/shakes",
+ "out": "runs/sweep/lion_3e-5",
+ "opt": "lion",
+ "lr": 3e-05,
+ "wd": 0.0,
+ "steps": 600,
+ "warmup": 30,
+ "B": 16,
+ "T": 128,
+ "n_layer": 4,
+ "n_head": 4,
+ "n_embd": 128,
+ "init_seed": 0,
+ "data_seed": 0,
+ "n_ckpt": 6,
+ "clip": 1.0,
+ "init_from": null,
+ "start_step": 0,
+ "only_final": false,
+ "val_batches": 64,
+ "threads": 1,
+ "n_params": 1066112,
+ "ckpt_steps": [
+  0,
+  7,
+  70,
+  300,
+  600
+ ]
+}
