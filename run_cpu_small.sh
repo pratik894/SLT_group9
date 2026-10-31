@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproduces the CPU-scale results in this folder (Tiny Shakespeare, ~1.1M-param model).
-# About 2 hours on 4 CPU cores. Run from this folder.
+# About 2-3 hours on 4 CPU cores. Run from this folder.
 set -e
 mkdir -p data_raw runs/sweep runs/main
 curl -sS -o data_raw/tinyshakespeare.txt https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt
@@ -21,3 +21,8 @@ done; done | xargs -P4 -I{} sh -c "{}"
 ls -d runs/main/*_s? | xargs -P4 -I{} python3 -m p46.probe --data data/shakes --threads 1 --sharp_iters 40 {}
 python3 -m p46.figures --runs runs/main --out figures
 python3 -m p46.sweep_fig runs/sweep figures/F0b_lr_sweep.png
+# Copy the small JSON outputs (not checkpoints or probe arrays) into results/
+for r in runs/sweep/* runs/main/*_s?; do
+  mkdir -p "results/${r#runs/}" && cp "$r"/*.json "results/${r#runs/}/"
+done
+cp runs/sanity/sanity.json results/sanity.json

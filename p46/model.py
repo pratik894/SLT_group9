@@ -1,7 +1,7 @@
 """Minimal nanoGPT-style decoder.
 
 Attention is written out explicitly (no fused SDPA kernel) so that double
-backward works everywhere, which the Hessian-vector products in sharpness.py need.
+backward works everywhere, which the Hessian-vector products in probe.py need.
 """
 import math
 from dataclasses import dataclass

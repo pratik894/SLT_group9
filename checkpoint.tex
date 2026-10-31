@@ -22,20 +22,21 @@
 \vspace{4pt}\hrule\vspace{8pt}
 
 \section{Status}
-Weeks 1--3 of the plan are done at reduced, CPU-only scale. The pipeline runs end to end. We trained the
-main grid (3 optimizers $\times$ 3 data-order seeds, one shared initialization), and every metric is computed
-post hoc on ${\sim}36$ checkpoints per run. All numbers below come from real runs at this scale. The plan's
-TinyStories configuration has not been run yet (Section~\ref{sec:changes}).
+Weeks 1--3 of the plan are done, at a reduced CPU-only scale. The pipeline runs end to end: we trained the
+main grid (3 optimizers $\times$ 3 data-order seeds from one shared initialization) and computed every metric
+post hoc on the ${\sim}36$ checkpoints of each run. The numbers below are from these runs. The TinyStories
+configuration in the plan has not been run yet (Section~\ref{sec:changes}).
 
-\textbf{Headline.} \emph{H1 is largely supported}: at matched loss, AdamW and Lion stay inside the seed-noise
-band for most of training, and SGD takes a brief early detour and then rejoins. Late in training every pair sits only ${\approx}0.02$ nats of JS above a noise floor
-of ${\approx}0.07$ nats, so data order alone explains most of the functional difference between runs.
-\emph{H2 is mixed}: SGD's early detour coincides with a warmup-phase instability, but the later, lasting
-separations do not line up with any stability event.
+\textbf{Summary of findings.} H1 is mostly supported. At matched loss, AdamW and Lion stay inside the seed-noise
+band for most of training, and SGD leaves it briefly early on and then returns. Late in training each pair is
+about $0.02$--$0.03$ nats of JS above a noise floor of about $0.07$ nats, so data order accounts for most of the
+functional difference between runs. H2 is mixed: SGD's early excursion coincides with a warmup-phase
+instability, but the later, lasting separations do not line up with any stability event we can see.
 
 \section{Changes from the plan}\label{sec:changes}
-We scaled everything down to fit 4 CPU cores. The design is unchanged: same initialization, seeded batch order,
-log-spaced checkpoints and post-hoc metrics. Moving to the plan's scale only changes the configuration.
+Everything was scaled down to fit on 4 CPU cores. The design is the same as in the plan (shared initialization,
+seeded batch order, log-spaced checkpoints, post-hoc metrics); only the configuration differs, so moving to the
+plan's scale later is a matter of changing arguments.
 
 \begin{table}[H]\centering\small
 \begin{tabular}{@{}lll@{}}
@@ -56,27 +57,27 @@ SGD threshold & $2/\eta$ & $(2+2\beta)/\eta = 3.8/\eta$ for heavy-ball momentum 
 
 \noindent Other fixed choices: weight decay 0 for all optimizers, gradient clipping at 1.0, AdamW
 $\beta{=}(0.9, 0.95)$, Lion $\beta{=}(0.9, 0.99)$, no dropout. The Adam threshold $38/\eta$ depends only on
-$\beta_1 = 0.9$ and carries over unchanged.
+$\beta_1 = 0.9$, so it is unchanged.
 
 \section{Week 1: pipeline, LR sweep, sanity checks}
 \begin{itemize}
 \item \textbf{Seeded batch order.} The batch at step $t$ is a pure function of (data seed, $t$). Runs with the
-  same seed see identical batches whatever the optimizer, and a run restarted at step $t$ continues on the same
-  stream, which the week-4 switching experiment needs.
-\item \textbf{Model.} A nanoGPT-style decoder with explicit attention, so that double backward (Hessian--vector
-  products) works.
+  same seed therefore see identical batches regardless of optimizer, and a run restarted at step $t$ continues
+  on the same stream, which the week-4 switching experiment needs.
+\item \textbf{Model.} A nanoGPT-style decoder with attention written out explicitly, so that double backward
+  (Hessian--vector products) works.
 \item \textbf{Training.} Each checkpoint stores both the model and the optimizer state.
-\item \textbf{Evaluation.} For each checkpoint we store $\log p(\cdot\mid c)$ on $Q$ (float16), held-out loss on
-  8{,}192 val tokens, and per-frequency-bucket loss (for week 4). Pairs are compared by mean JS divergence (nats)
-  and top-1 agreement, at matched step and at matched loss.
+\item \textbf{Evaluation.} For each checkpoint we store $\log p(\cdot\mid c)$ on $Q$ (float16), the held-out loss
+  on 8{,}192 val tokens, and the per-frequency-bucket loss (for week 4). Pairs of runs are compared by mean JS
+  divergence (nats) and top-1 agreement, both at matched step and at matched loss.
 \end{itemize}
 
 \noindent\textbf{LR sweep} (600 steps, Fig.~\ref{fig:f0}a). The chosen peak LRs are SGD+momentum 0.3,
-AdamW $3\cdot10^{-3}$ and Lion $10^{-3}$, each an interior minimum of its grid.
-\textbf{Sanity checks} (AdamW, 200 steps). Rerunning with the same seed gives $D_{AA} = 5\cdot10^{-19}$, so
+AdamW $3\cdot10^{-3}$ and Lion $10^{-3}$; each is an interior minimum of its grid.
+\textbf{Sanity checks} (AdamW, 200 steps). Rerunning with the same seed gives $D_{AA} = 5\cdot10^{-19}$, i.e.\
 training is bit-for-bit deterministic. Changing only the data order gives $\DAAp = 0.025$ nats at loss 5.0.
-\textbf{Tuned runs} (Fig.~\ref{fig:f0}b). Final held-out loss at step 1.5k, as the mean of 3 seeds: AdamW 3.86,
-SGD 4.09, Lion 4.21. The loss range shared by all runs is $\ell \in [4.23, 7.60]$.
+\textbf{Tuned runs} (Fig.~\ref{fig:f0}b). Final held-out loss at step 1.5k, averaged over 3 seeds: AdamW 3.86,
+SGD 4.09, Lion 4.21. The loss range reached by all nine runs is $\ell \in [4.23, 7.60]$.
 
 \begin{figure}[H]\centering
 \includegraphics[width=0.40\linewidth]{F0b_lr_sweep.png}\hspace{0.03\linewidth}
@@ -86,18 +87,18 @@ SGD 4.09, Lion 4.21. The loss range shared by all runs is $\ell \in [4.23, 7.60]
 \end{figure}
 
 \section{Week 2: H1 --- same path at different speeds?}
-$\DAB(\ell)$ compares $A$ and $B$ on the same data order (seeds 0, 1, 2) and averages over seeds. The floor
-$\DAAp(\ell)$ pools the 3 seed pairs of each optimizer. A pair is \emph{outside the band} when
-$\DAB > \text{mean} + 2\,\text{sd} + 0.005$ nats of the pooled floor of $A$ and $B$, for 2 consecutive points of a
-40-point loss grid. The $0.005$ tolerance keeps differences of ${\sim}10^{-3}$ near initialization, where the
-floor is ${\approx}0$, from counting. We report the \emph{first} exit from the band and the \emph{lasting}
-separation, the point after which $\DAB$ never returns to the band.
+$\DAB(\ell)$ compares $A$ and $B$ trained on the same data order (seeds 0, 1, 2) and averages over the three
+seeds. The floor $\DAAp(\ell)$ pools the 3 seed pairs of each optimizer. We say a pair is \emph{outside the band}
+when $\DAB > \text{mean} + 2\,\text{sd} + 0.005$ nats of the pooled floor of $A$ and $B$ for 2 consecutive
+points of a 40-point loss grid. The $0.005$ tolerance is there so that differences of ${\sim}10^{-3}$ near
+initialization, where the floor is essentially 0, are not counted. We report both the \emph{first} exit from the
+band and the \emph{lasting} separation, defined as the point after which $\DAB$ never re-enters the band.
 
 \begin{figure}[H]\centering
 \includegraphics[width=0.49\linewidth]{F2_js_vs_matched_loss.png}
 \includegraphics[width=0.49\linewidth]{F1_js_vs_step.png}
 \caption{F2 (left): $\DAB$ at matched held-out loss, with the noise bands $\DAAp$ (mean $\pm$ 2 sd). Vertical
-lines mark the first ($\cdot\cdot$) and lasting ($-\cdot$) onsets. F1 (right): the same at matched step.}
+lines mark the first ($\cdot\cdot$) and lasting ($-\cdot$) onsets. F1 (right): the same quantities at matched step.}
 \label{fig:f12}
 \end{figure}
 
@@ -130,39 +131,41 @@ AdamW vs Lion & $\ell^*{=}6.39$ (AdamW step 24, Lion step 44) & $\ell{=}4.49$ (A
 \caption{Onsets on the matched-loss grid. Steps are medians over seeds.}
 \end{table}
 
-\paragraph{Readings.}
+\paragraph{Observations.}
 \begin{itemize}
-\item \textbf{Early stage.} The unigram/bigram stage is shared, with an exception for SGD. AdamW and Lion are
-  indistinguishable down to $\ell \approx 6.4$. SGD leaves the band at $\ell \approx 7.2$ and peaks at
-  $D \approx 0.13$ around $\ell \approx 6.6$, exactly where its own loss goes \emph{up} (6.69 at step 13 to 6.73 at
-  step 18, seed 0), a catapult-like event. SGD rejoins the others by $\ell \approx 6.0$.
+\item \textbf{Early stage.} The unigram/bigram stage is shared, except for SGD. AdamW and Lion are
+  indistinguishable down to $\ell \approx 6.4$. SGD leaves the band at $\ell \approx 7.2$ and its distance to the
+  other two peaks at $D \approx 0.13$--$0.14$ around $\ell \approx 6.5$--$6.7$. This is where SGD's own loss
+  temporarily goes \emph{up} (seed 0: 6.69 at step 13, 6.73 at step 18), which looks like a catapult event. SGD
+  is back in the band by $\ell \approx 6.0$.
 \item \textbf{The noise floor is large.} Data order alone gives $\DAAp \approx 0.06$--$0.08$ nats by
-  $\ell \approx 4.3$, and top-1 agreement between seeds of one optimizer is only 57--64\%. The optimizer adds
-  ${\approx}0.02$ nats, a 25--35\% excess over the floor (the plan's risk~ii).
-\item \textbf{Late separation.} The late separation is real but small. Both lasting onsets fall in the last third
-  of the shared range.
-\item \textbf{Matched step vs matched loss.} At matched step (F1), AdamW vs Lion is the largest gap late in
-  training, because at a fixed step the two sit at different losses. This is why matched loss (F2) is the headline
-  comparison.
-\item \textbf{Prediction space (F6).} All 9 trajectories trace the same arc. The endpoints are ordered along it by
-  final loss (Lion, then SGD, then AdamW), the ``same path, different speed'' picture. SGD's early detour is a
-  visible kink.
+  $\ell \approx 4.3$, and top-1 agreement between two seeds of the same optimizer is only 57--64\%. The optimizer
+  adds roughly $0.02$--$0.03$ nats on top, a 25--40\% excess over the pooled floor (risk~ii in the plan).
+\item \textbf{Late separation.} The late separation is statistically clear but small in size. Both lasting
+  onsets fall in the last third of the shared loss range.
+\item \textbf{Matched step vs matched loss.} At matched step (F1), AdamW vs Lion has the largest gap late in
+  training, simply because the two sit at different losses at a given step. For that reason we treat the
+  matched-loss comparison (F2) as the primary one.
+\item \textbf{Prediction space (F6).} All 9 trajectories follow the same arc, and the endpoints are ordered along
+  it by final loss (Lion, then SGD, then AdamW). This is what ``same path, different speed'' should look like.
+  SGD's early excursion shows up as a kink.
 \end{itemize}
 
 \begin{figure}[H]\centering
 \includegraphics[width=0.42\linewidth]{F6_prediction_space_pca.png}\hspace{0.02\linewidth}
 \includegraphics[width=0.49\linewidth]{F2b_top1_vs_matched_loss.png}
 \caption{F6 (left): PCA of all checkpoints in prediction space, using $\sqrt{p(\cdot\mid c)}$ on 128 probe
-positions, so Euclidean distance is Hellinger distance. F2b (right): top-1 agreement at matched loss.}
+positions so that Euclidean distance is (proportional to) Hellinger distance. F2b (right): top-1 agreement at
+matched loss.}
 \end{figure}
 
 \section{Week 3: H2 --- is the onset timed by a stability event?}
-Sharpness was computed on all 36 checkpoints of all 9 runs, on one fixed $16{\times}128$-token train batch:
+Sharpness was computed for all 36 checkpoints of all 9 runs on one fixed $16{\times}128$-token train batch:
 $\lambda_{\max}(H)$ for SGD and Lion, and $\lambda_{\max}(P^{-1/2} H P^{-1/2})$ with
-$P = \mathrm{diag}(\sqrt{\hat v} + \epsilon)$ for AdamW. We use 40 power iterations, with a Lanczos fallback
-(\texttt{eigsh}, largest algebraic eigenvalue) whenever the dominant eigenvalue is negative. Without the fallback,
-Lion checkpoints with strong negative curvature gave meaningless values. The thresholds use the scheduled
-$\eta_t$ at each checkpoint.
+$P = \mathrm{diag}(\sqrt{\hat v} + \epsilon)$ for AdamW. We use 40 power iterations and fall back to Lanczos
+(\texttt{eigsh}, largest algebraic eigenvalue) when the dominant eigenvalue comes out negative. Without the
+fallback, Lion checkpoints with strong negative curvature gave meaningless values. The thresholds use the
+scheduled $\eta_t$ at each checkpoint.
 
 \begin{figure}[H]\centering
 \includegraphics[width=\linewidth]{F3_sharpness.png}
@@ -176,7 +179,7 @@ reference) and $38/\eta_t$ (AdamW). Vertical lines mark the first ($\cdot\cdot$)
 Step & SGD $\lambda_{\max}(H)\,/\,(3.8/\eta_t)$ & AdamW $\lambda_{\max}(P^{-1}H)\,/\,(38/\eta_t)$ & Lion $\lambda_{\max}(H)$ \\
 \midrule
 9 & 0.33 & 0.12 & 18.7 \\
-18 & 0.64 (seed 0: 1.07) & 0.99 (max 1.02) & 12.4 \\
+18 & 0.64 (seed 0: 1.07) & 0.99 (seeds 1.02, 0.74, 0.99) & 12.4 \\
 32 & 0.82 & 0.72 (one seed 2.1) & 9.9 \\
 59 (warmup ends) & 0.62 & 0.60 & 393 (all seeds) \\
 346 & 0.59 & 0.39 & 9.2 \\
@@ -187,36 +190,37 @@ Step & SGD $\lambda_{\max}(H)\,/\,(3.8/\eta_t)$ & AdamW $\lambda_{\max}(P^{-1}H)
 \caption{Sharpness relative to the stability threshold, median over 3 seeds.}
 \end{table}
 
-\paragraph{Readings.}
+\paragraph{Observations.}
 \begin{itemize}
-\item \textbf{SGD.} Seed 0 crosses $3.8/\eta$ at step 18, exactly at its loss spike and at the peak of SGD's
-  functional detour. But SGD first leaves the band at step 7, before any crossing, so the crossing does not
-  \emph{start} the separation.
-\item \textbf{AdamW.} AdamW reaches $38/\eta$ at step 18 (all seeds within 2\%), and one seed overshoots it
-  $2\times$ at step 32. AdamW vs Lion first leaves the band at AdamW step 24, inside this window. This is consistent
-  with H2, but the window is wide relative to the checkpoint spacing.
-\item \textbf{After warmup.} SGD settles between $2/\eta$ and $3.8/\eta$, edge-of-stability-like behavior for
-  heavy-ball momentum. AdamW settles at 0.4--0.7 of $38/\eta$. Neither crosses again, yet the lasting separations
-  (steps 346--807) happen in this phase. They are not stability-timed.
-\item \textbf{Lion.} Lion has no textbook threshold. Its sharpness spikes ${\sim}30\times$ at step 59 in all seeds,
-  exactly when warmup ends.
-\item \textbf{Artifact.} AdamW's step-1 preconditioned sharpness is huge because $\hat v$ is still tiny. We
-  ignore it.
+\item \textbf{SGD.} Seed 0 crosses $3.8/\eta$ at step 18, which coincides with its loss spike and with the peak
+  of SGD's functional excursion. However, SGD already leaves the band at step 7, before any crossing, so the
+  crossing does not \emph{start} the separation.
+\item \textbf{AdamW.} Two of the three seeds reach $38/\eta$ at step 18 (within 2\%; the third is at 0.74), and
+  one seed overshoots it by $2\times$ at step 32. AdamW vs Lion first leaves the band at AdamW step 24, inside
+  this window. This is consistent with H2, although the window is wide relative to the checkpoint spacing.
+\item \textbf{After warmup.} SGD settles between $2/\eta$ and $3.8/\eta$, which is edge-of-stability-like
+  behavior for heavy-ball momentum. AdamW settles at 0.4--0.7 of $38/\eta$. Neither crosses its threshold again,
+  but the lasting separations (steps 346--807) occur in this phase, so they are not timed by a stability event.
+\item \textbf{Lion.} Lion has no textbook threshold. Its sharpness jumps by about $40\times$ at step 59 in all
+  seeds, i.e.\ at the end of warmup. One Lion seed also has values 10--50$\times$ larger than the other two at
+  several later checkpoints, which is why we report medians.
+\item \textbf{Artifact.} AdamW's step-1 preconditioned sharpness is huge (${\sim}6\cdot10^5$) because $\hat v$
+  is still tiny at that point; we leave it out of the analysis.
 \end{itemize}
 \noindent\textbf{Verdict.} H2 is supported for the early, transient divergence and not for the late, lasting one.
-The warmup on/off ablation (week 5) is the direct test.
+The warmup on/off ablation in week 5 is the direct test of this.
 
 \section{Next steps and risks}
 \begin{itemize}
-\item \textbf{Week 4.} Switching experiment F4; the code already supports it via \texttt{--init\_from} and
-  \texttt{--start\_step}. Token-frequency analysis F5/H3; per-bucket losses are already stored for every
+\item \textbf{Week 4.} Switching experiment F4; the training code already supports it via \texttt{--init\_from}
+  and \texttt{--start\_step}. Token-frequency analysis F5/H3; per-bucket losses are already stored for every
   checkpoint.
 \item \textbf{Week 5.} Warmup on/off and 8-layer ablations; rerun at the plan's scale (TinyStories, ${\approx}4$M
   parameters, 5k steps) on a GPU; Colab notebook; paper outline.
-\item \textbf{Risks.} (i) The noise floor is a large share of $\DAB$: more seeds and a larger $Q$ will tighten the
-  band, but the optimizer effect may simply be small at this scale. (ii) Checkpoint spacing limits how precisely
-  onsets are timed; denser checkpoints over steps 5--50 would resolve the SGD transient. (iii) Lion has no
-  classical stability threshold.
+\item \textbf{Risks.} (i) The noise floor is a large share of $\DAB$. More seeds and a larger $Q$ will tighten
+  the band, but the optimizer effect may simply be small at this scale. (ii) Checkpoint spacing limits how
+  precisely onsets can be timed; denser checkpoints over steps 5--50 would resolve the SGD transient. (iii) Lion
+  has no classical stability threshold to compare against.
 \end{itemize}
 
 \paragraph{AI-use disclosure.} Generative AI was used to help implement the pipeline, run the experiments and

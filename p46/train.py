@@ -42,7 +42,7 @@ class Lion(torch.optim.Optimizer):
 
 def make_optimizer(name, params, lr, wd):
     if name == "sgd":
-        return torch.optim.SGD(params, lr=lr, momentum=0.9, weight_decay=0.0)
+        return torch.optim.SGD(params, lr=lr, momentum=0.9, weight_decay=wd)
     if name == "adamw":
         return torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.95), eps=1e-8, weight_decay=wd)
     if name == "lion":
