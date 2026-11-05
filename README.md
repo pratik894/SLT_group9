@@ -1,4 +1,4 @@
-# STL_group9
+# SLT_group9
 
 ## Project 46: When do optimizers learn different functions?
 
