@@ -1,17 +1,22 @@
 """Optimizer switching on a small CNN (CIFAR-10): does the destination depend more on the
 optimizer that finishes training or on the starting point another optimizer handed it?
 
-For every data-order seed and every start optimizer A, we train from one shared
-initialization and snapshot the weights at each switch step. From every snapshot, every
-finish optimizer B (with fresh optimizer state) trains the remaining steps on the same
-batch stream and the same global LR schedule. A -> A is the control for resetting the
-optimizer state. The unswitched runs are stored with switch == STEPS.
+Everything is matched in loss rather than in steps, so that a slow optimizer is not
+mistaken for a different destination. For every data-order seed and every start
+optimizer A, we train from one shared initialization and snapshot the weights when the
+train loss first reaches each level in SWITCH_LOSSES. From every snapshot, every finish
+optimizer B (with fresh optimizer state) trains until the train loss first reaches
+END_LOSS. A -> A is the control for resetting the optimizer state. The LR is constant
+after warmup, so a late finisher can move as fast as an early one. The unswitched runs
+(A alone, down to END_LOSS) are stored with switch == END_LOSS.
 
-Each run's destination is stored as its log-probabilities on the test set
-(final_logp.npy) next to its metadata (runs.json); cnn_switch_fig.py compares them.
+Outputs, compared by cnn_switch_fig.py: runs.json (metadata of each run), final_logp.npy
+(each destination's log-probabilities on the test set) and barrier.npy (height of the
+loss barrier on the straight line between the weights of two destinations).
 """
 import argparse
 import copy
+import itertools
 import json
 import os
 
@@ -20,26 +25,30 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .train import lr_at, make_optimizer
+from .train import make_optimizer
 
-STEPS = 4000
-WARMUP = 160  # 4% of training, as in the transformer runs
+SWITCH_LOSSES = (1.6, 1.2, 0.9, 0.7)  # the loss at initialization is ln(10) = 2.3
+END_LOSS = 0.5
+MAX_STEPS = 20000  # per training segment
+WARMUP = 160
 BATCH = 128
 CLIP = 1.0
-SWITCH_STEPS = (400, 1200, 2400)
-# Peak LRs: the best final validation loss in the --sweep grid below.
-LRS = {"sgd": 0.03, "adam": 1e-3, "lion": 1e-4, "muon": 1e-3}
+EVAL_EVERY = 20  # steps between measurements of the train loss
+# Peak LRs: the fewest steps to END_LOSS in the --sweep grid below.
+LRS = {"sgd": 0.03, "adam": 3e-3, "lion": 3e-4, "muon": 1e-2}
 SWEEP = {
     "sgd": (0.01, 0.03, 0.1, 0.3),
     "adam": (3e-4, 1e-3, 3e-3, 1e-2),
     "lion": (3e-5, 1e-4, 3e-4, 1e-3),
-    "muon": (3e-4, 1e-3, 3e-3, 1e-2),
+    "muon": (1e-3, 3e-3, 1e-2, 3e-2),
 }
-N_VAL = 5000  # training images held out for the LR sweep
+N_MONITOR = 5000  # training images on which the train loss is measured
+ALPHAS = torch.linspace(0, 1, 11)  # interpolation points for the loss barrier
 
 
 def load_cifar(root, device):
-    """Normalized CIFAR-10 on `device`, as {"train" | "val" | "test": (images, labels)}."""
+    """Normalized CIFAR-10 on `device`, as {"train" | "monitor" | "test": (images, labels)}.
+    "monitor" is a fixed subset of "train"."""
     from torchvision.datasets import CIFAR10
 
     def tensors(train):
@@ -49,7 +58,7 @@ def load_cifar(root, device):
     (x, y), (xt, yt) = tensors(True), tensors(False)
     mean, std = x.mean((0, 2, 3), keepdim=True), x.std((0, 2, 3), keepdim=True)
     x, xt = (x - mean) / std, (xt - mean) / std
-    splits = {"train": (x[:-N_VAL], y[:-N_VAL]), "val": (x[-N_VAL:], y[-N_VAL:]), "test": (xt, yt)}
+    splits = {"train": (x, y), "monitor": (x[:N_MONITOR], y[:N_MONITOR]), "test": (xt, yt)}
     return {name: (images.to(device), labels.to(device)) for name, (images, labels) in splits.items()}
 
 
@@ -67,26 +76,6 @@ def batch_indices(seed, step, n):
     return torch.randint(n, (BATCH,), generator=g)
 
 
-def train(model, opt_name, lr, data, seed, start=0, snapshot_at=()):
-    """Train `model` in place over steps [start, STEPS) with a fresh optimizer.
-    Returns {step: weights before that step} for the steps in `snapshot_at`."""
-    x, y = data["train"]
-    opt = make_optimizer(opt_name, model.parameters(), lr, wd=0.0)
-    snapshots = {}
-    for step in range(start, STEPS):
-        if step in snapshot_at:
-            snapshots[step] = copy.deepcopy(model.state_dict())
-        for group in opt.param_groups:
-            group["lr"] = lr_at(step, lr, WARMUP, STEPS)
-        idx = batch_indices(seed, step, len(x)).to(x.device)
-        loss = F.cross_entropy(model(x[idx]), y[idx])
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), CLIP)
-        opt.step()
-    return snapshots
-
-
 @torch.no_grad()
 def evaluate(model, x, y):
     """Log-probabilities on x, and the loss and accuracy they give against y."""
@@ -94,14 +83,50 @@ def evaluate(model, x, y):
     return logp, F.nll_loss(logp, y).item(), (logp.argmax(1) == y).float().mean().item()
 
 
+def train(model, opt_name, lr, data, seed, step, targets):
+    """Train `model` in place from global step `step` with a fresh optimizer, until the train
+    loss has reached every level in `targets` (decreasing) or MAX_STEPS have passed.
+    Returns [(step, weights)] at the first time each level was reached."""
+    x, y = data["train"]
+    opt = make_optimizer(opt_name, model.parameters(), lr, wd=0.0)
+    reached = []
+    for step in range(step, step + MAX_STEPS):
+        if step % EVAL_EVERY == 0:
+            loss = evaluate(model, *data["monitor"])[1]
+            while len(reached) < len(targets) and loss <= targets[len(reached)]:
+                reached.append((step, copy.deepcopy(model.state_dict())))
+            if len(reached) == len(targets):
+                break
+        for group in opt.param_groups:
+            group["lr"] = lr * min(1.0, (step + 1) / WARMUP)
+        idx = batch_indices(seed, step, len(x)).to(x.device)
+        loss = F.cross_entropy(model(x[idx]), y[idx])
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), CLIP)
+        opt.step()
+    return reached
+
+
+def barrier(model, weights_a, weights_b, x, y):
+    """Height of the loss barrier between two sets of weights: the largest amount by which
+    the loss on the straight line between them exceeds the interpolated endpoint losses."""
+    losses = []
+    for alpha in ALPHAS:
+        model.load_state_dict({k: torch.lerp(weights_a[k], weights_b[k], alpha.item()) for k in weights_a})
+        losses.append(evaluate(model, x, y)[1])
+    losses = torch.tensor(losses)
+    return (losses - torch.lerp(losses[0], losses[-1], ALPHAS)).max().item()
+
+
 def sweep(model, init, data):
-    """Print the final validation loss of unswitched runs over the LR grid."""
+    """Print the number of steps unswitched runs take to END_LOSS over the LR grid."""
     for opt_name, lrs in SWEEP.items():
         for lr in lrs:
             model.load_state_dict(init)
-            train(model, opt_name, lr, data, seed=0)
-            _, loss, acc = evaluate(model, *data["val"])
-            print(f"{opt_name:5s} lr {lr:<7g} val loss {loss:.4f} acc {acc:.4f}", flush=True)
+            reached = train(model, opt_name, lr, data, seed=0, step=0, targets=[END_LOSS])
+            steps = f"{reached[0][0]} steps" if reached else "not reached"
+            print(f"{opt_name:5s} lr {lr:<7g} train loss {END_LOSS}: {steps}", flush=True)
 
 
 def main():
@@ -122,30 +147,39 @@ def main():
     if a.sweep:
         return sweep(model, init, data)
 
-    runs, logps = [], []
+    runs, logps, finals = [], [], []
 
-    def record(start, finish, switch, seed):
-        _, train_loss, _ = evaluate(model, *data["train"])
+    def record(start, finish, switch, seed, step, weights):
+        model.load_state_dict(weights)
+        _, train_loss, _ = evaluate(model, *data["monitor"])
         logp, test_loss, test_acc = evaluate(model, *data["test"])
-        runs.append({"start": start, "finish": finish, "switch": switch, "seed": seed,
+        runs.append({"start": start, "finish": finish, "switch": switch, "seed": seed, "steps": step,
                      "train_loss": train_loss, "test_loss": test_loss, "test_acc": test_acc})
         logps.append(logp.cpu().numpy())
-        print(f"seed {seed} {start:>5s} -> {finish:5s} at {switch:4d}: train {train_loss:.4f} "
+        finals.append(weights)
+        print(f"seed {seed} {start:>5s} -> {finish:5s} at loss {switch}: {step:5d} steps, train {train_loss:.4f} "
               f"test {test_loss:.4f} acc {test_acc:.4f}", flush=True)
 
     for seed in range(a.seeds):
         for start in LRS:
             model.load_state_dict(init)
-            snapshots = train(model, start, LRS[start], data, seed, snapshot_at=SWITCH_STEPS)
-            record(start, start, STEPS, seed)
-            for switch, weights in snapshots.items():
+            *snapshots, end = train(model, start, LRS[start], data, seed, 0, [*SWITCH_LOSSES, END_LOSS])
+            record(start, start, END_LOSS, seed, *end)
+            for switch, (step, weights) in zip(SWITCH_LOSSES, snapshots, strict=True):
                 for finish in LRS:
                     model.load_state_dict(weights)
-                    train(model, finish, LRS[finish], data, seed, start=switch)
-                    record(start, finish, switch, seed)
+                    [end] = train(model, finish, LRS[finish], data, seed, step, [END_LOSS])
+                    record(start, finish, switch, seed, *end)
+
+    # Loss barriers between all destinations that switched at the same loss.
+    barriers = np.full((len(runs), len(runs)), np.nan)
+    for i, j in itertools.combinations(range(len(runs)), 2):
+        if runs[i]["switch"] == runs[j]["switch"]:
+            barriers[i, j] = barriers[j, i] = barrier(model, finals[i], finals[j], *data["monitor"])
 
     os.makedirs(a.out, exist_ok=True)
     np.save(os.path.join(a.out, "final_logp.npy"), np.stack(logps))  # [run, test image, class]
+    np.save(os.path.join(a.out, "barrier.npy"), barriers)  # [run, run]
     with open(os.path.join(a.out, "runs.json"), "w") as f:
         json.dump(runs, f, indent=1)
 

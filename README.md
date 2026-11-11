@@ -27,10 +27,14 @@ e.g. `uv run python -m p46.train --help`.
 
 ## CNN switching experiment
 Does the final function depend more on the optimizer that finishes training or on the starting
-point a different optimizer handed it? About 30 minutes on one GPU, under 2 GB of VRAM:
+point a different optimizer handed it? Everything is matched in loss: the start optimizer hands
+over when the train loss first reaches a switch level, every finish optimizer stops when it first
+reaches a common end loss, and the LR is constant after warmup. Destinations are compared by the
+JS divergence of their test predictions and by the loss barrier on the line between their weights.
+About 30 minutes on one GPU, under 2 GB of VRAM:
 
     uv run python -m p46.cnn_switch --sweep   # LR sweep -> results/cnn_switch/lr_sweep.txt
-    uv run python -m p46.cnn_switch           # 5 seeds x 4 start x 4 finish optimizers x 3 switch steps
+    uv run python -m p46.cnn_switch           # 5 seeds x 4 start x 4 finish optimizers x 4 switch losses
     uv run python -m p46.cnn_switch_fig       # figures/F4c_cnn_switch.png, figures/cnn_switch_summary.json
 
 ## Which script makes what in the checkpoint report
