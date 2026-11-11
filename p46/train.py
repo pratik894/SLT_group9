@@ -40,9 +40,55 @@ class Lion(torch.optim.Optimizer):
                 m.mul_(b2).add_(p.grad, alpha=1 - b2)
 
 
+def orthogonalize(g, steps=5):
+    """Approximate U V^T from the SVD g = U S V^T, by the quintic Newton-Schulz iteration
+    of Jordan et al. (singular values end up in about [0.7, 1.2] rather than exactly 1)."""
+    a, b, c = 3.4445, -4.7750, 2.0315
+    x = g / (g.norm() + 1e-7)
+    tall = x.shape[0] > x.shape[1]
+    if tall:
+        x = x.T
+    for _ in range(steps):
+        xxt = x @ x.T
+        x = a * x + (b * xxt + c * xxt @ xxt) @ x
+    return x.T if tall else x
+
+
+class Muon(torch.optim.Optimizer):
+    """Muon (Jordan et al., 2024): orthogonalized Nesterov momentum.
+
+    Every parameter is viewed as a matrix [shape[0], rest]: conv filters are flattened and
+    a bias is a single column, for which orthogonalizing amounts to normalizing."""
+
+    def __init__(self, params, lr=0.02, momentum=0.95, weight_decay=0.0):
+        super().__init__(params, dict(lr=lr, momentum=momentum, weight_decay=weight_decay))
+
+    @torch.no_grad()
+    def step(self):
+        for group in self.param_groups:
+            beta = group["momentum"]
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                st = self.state[p]
+                if "momentum_buffer" not in st:
+                    st["momentum_buffer"] = torch.zeros_like(p)
+                m = st["momentum_buffer"]
+                m.lerp_(p.grad, 1 - beta)
+                update = orthogonalize(p.grad.lerp(m, beta).reshape(len(p), -1))
+                if group["weight_decay"]:
+                    p.mul_(1 - group["lr"] * group["weight_decay"])
+                scale = max(1.0, update.shape[0] / update.shape[1]) ** 0.5
+                p.add_(update.view_as(p), alpha=-group["lr"] * scale)
+
+
 def make_optimizer(name, params, lr, wd):
     if name == "sgd":
         return torch.optim.SGD(params, lr=lr, momentum=0.9, weight_decay=wd)
+    if name == "adam":  # the same optimizer as "adamw" when wd is 0
+        return torch.optim.Adam(params, lr=lr, betas=(0.9, 0.95), eps=1e-8)
+    if name == "muon":
+        return Muon(params, lr=lr, momentum=0.95, weight_decay=wd)
     if name == "adamw":
         return torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.95), eps=1e-8, weight_decay=wd)
     if name == "lion":
@@ -84,7 +130,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--opt", required=True, choices=["sgd", "adamw", "lion"])
+    ap.add_argument("--opt", required=True, choices=["sgd", "adam", "adamw", "lion", "muon"])
     ap.add_argument("--lr", type=float, required=True)
     ap.add_argument("--wd", type=float, default=0.0)
     ap.add_argument("--steps", type=int, default=5000)

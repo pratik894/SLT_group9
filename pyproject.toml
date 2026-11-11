@@ -1,0 +1,16 @@
+[project]
+name = "p46"
+version = "0.1.0"
+description = "Project 46: when do optimizers learn different functions?"
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "scipy",
+    "tokenizers",
+    "torch",
+    "torchvision",
+]
+
+[project.optional-dependencies]
+tinystories = ["datasets"]

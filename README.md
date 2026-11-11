@@ -13,6 +13,7 @@ Code and CPU-scale results for weeks 1 to 3 (up to the Oct 30 checkpoint).
 - `p46/compare.py`: JS divergence and top-1 agreement at matched step / matched loss, noise floor, onset detection, prediction-space PCA
 - `p46/figures.py`, `p46/sweep_fig.py`: figures F0, F1, F2, F3, F6 (+ top-1 variants, LR sweep)
 - `p46/sanity.py`: D_AA = 0 and D_AA' checks
+- `p46/cnn_switch.py`, `p46/cnn_switch_fig.py`: optimizer-switching experiment on a small CIFAR-10 CNN (SGD+momentum / Adam / Lion / Muon) and its figure F4c
 - `run_cpu_small.sh`: reproduces everything here (~2-3 h on 4 CPU cores)
 - `run_gpu_full.sh`: the plan's full configuration (TinyStories, 4k BPE, d=256, ctx 256, 5k steps); not run yet
 - `figures/`: all figures plus `analysis.json` (every curve) and `summary.json` (onsets, final losses)
@@ -21,8 +22,16 @@ Code and CPU-scale results for weeks 1 to 3 (up to the Oct 30 checkpoint).
 The checkpoint report is `checkpoint.tex` / `checkpoint.pdf`. Checkpoints and probe log-prob arrays (~6 GB) are not included; rerun the scripts to regenerate them.
 
 ## Setup
-`pip install torch numpy matplotlib tokenizers scipy` (plus `datasets` for TinyStories).
-Run all modules from this folder, e.g. `python3 -m p46.train --help`.
+`uv sync` (add `--extra tinystories` for TinyStories), then run all modules from this folder,
+e.g. `uv run python -m p46.train --help`.
+
+## CNN switching experiment
+Does the final function depend more on the optimizer that finishes training or on the starting
+point a different optimizer handed it? About 30 minutes on one GPU, under 2 GB of VRAM:
+
+    uv run python -m p46.cnn_switch --sweep   # LR sweep -> results/cnn_switch/lr_sweep.txt
+    uv run python -m p46.cnn_switch           # 5 seeds x 4 start x 4 finish optimizers x 3 switch steps
+    uv run python -m p46.cnn_switch_fig       # figures/F4c_cnn_switch.png, figures/cnn_switch_summary.json
 
 ## Which script makes what in the checkpoint report
 | Report item | Produced by |
