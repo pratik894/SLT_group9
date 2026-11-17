@@ -25,6 +25,9 @@ The checkpoint report is `checkpoint.tex` / `checkpoint.pdf`. Checkpoints and pr
 `uv sync` (add `--extra tinystories` for TinyStories), then run all modules from this folder,
 e.g. `uv run python -m p46.train --help`.
 
+On an AMD GPU, install the ROCm builds of torch instead: `uv sync --no-default-groups --group rocm`,
+and pass the same two flags to `uv run` (or call `.venv/bin/python` directly).
+
 ## CNN switching experiment
 Does the final function depend more on the optimizer that finishes training or on the starting
 point a different optimizer handed it? Everything is matched in loss: the start optimizer hands

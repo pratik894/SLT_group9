@@ -8,9 +8,32 @@ dependencies = [
     "numpy",
     "scipy",
     "tokenizers",
-    "torch",
-    "torchvision",
 ]
 
 [project.optional-dependencies]
 tinystories = ["datasets"]
+
+# torch comes from exactly one of these groups. `uv sync` uses the PyPI builds (CUDA on Linux);
+# on an AMD GPU use `uv sync --no-default-groups --group rocm` for the ROCm builds.
+[dependency-groups]
+torch = ["torch", "torchvision"]
+rocm = [
+    "torch>=2.14; sys_platform == 'linux'",
+    "torchvision>=0.29; sys_platform == 'linux'",
+    # dependency of the ROCm torch that is only published on the PyTorch index
+    "triton-rocm; sys_platform == 'linux' and python_full_version < '3.15'",
+]
+
+[tool.uv]
+default-groups = ["torch"]
+conflicts = [[{ group = "torch" }, { group = "rocm" }]]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-rocm", group = "rocm" }]
+torchvision = [{ index = "pytorch-rocm", group = "rocm" }]
+triton-rocm = [{ index = "pytorch-rocm", group = "rocm" }]
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm7.2"
+explicit = true
