@@ -174,12 +174,15 @@ def process_run(run_dir, data, n_probe_seq=16, n_loss_seq=64, sharp_seqs=16, do_
     ckpts = sorted(glob.glob(os.path.join(run_dir, "ckpt_*.pt")))
     if only_last:
         ckpts = ckpts[-1:]
-    steps, losses, blosses, lps, sh, psh, lrs = [], [], [], [], [], [], []
-    for path in ckpts:
+    steps, losses, blosses, sh, psh, lrs = [], [], [], [], [], []
+    # written straight to disk (a full-size run is ~2 GB per run), not collected in memory
+    tmp = os.path.join(run_dir, "probe_logp.npy.tmp")
+    lps = np.lib.format.open_memmap(tmp, mode="w+", dtype=np.float16, shape=(len(ckpts), xp.numel(), V))
+    for c, path in enumerate(ckpts):
         model, ck = load_model(path, args, V)
         steps.append(ck["step"])
         lrs.append(ck["lr"])
-        lps.append(logprobs(model, xp).half().cpu().numpy())
+        lps[c] = logprobs(model, xp).half().cpu().numpy()
         lp = logprobs(model, xl)
         nll = -lp.gather(1, yl.reshape(-1, 1)).squeeze(1)
         losses.append(nll.mean().item())
@@ -191,7 +194,9 @@ def process_run(run_dir, data, n_probe_seq=16, n_loss_seq=64, sharp_seqs=16, do_
             psh.append(np.nan if pre is None else pre)
         print(f"{os.path.basename(run_dir)} step {ck['step']} loss {losses[-1]:.4f}"
               + (f" sharp {sh[-1]:.1f} pre {psh[-1]:.1f}" if do_sharp else ""), flush=True)
-    np.save(os.path.join(run_dir, "probe_logp.npy"), np.stack(lps))
+    lps.flush()
+    del lps
+    os.replace(tmp, os.path.join(run_dir, "probe_logp.npy"))
     res = {"steps": steps, "loss": losses, "bucket_loss": blosses, "lr": lrs,
            "sharp": sh, "pre_sharp": psh, "probe_targets": yp.reshape(-1).tolist()}
     with open(os.path.join(run_dir, "eval.json"), "w") as f:

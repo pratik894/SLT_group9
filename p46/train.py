@@ -65,6 +65,18 @@ def ckpt_steps(total, n):
     return sorted(set(np.unique(s).tolist()) | {0, total})
 
 
+def dense_steps(until):
+    """Extra early checkpoints (every 1, 2, 4, 8, 16 steps up to 32, 64, 128, 256, 512), capped at
+    `until`, so that matched-loss comparisons early in training do not compare different losses."""
+    out, lo = set(), 0
+    for hi, stride in ((32, 1), (64, 2), (128, 4), (256, 8), (512, 16)):
+        out |= set(range(lo, min(hi, until) + 1, stride))
+        lo = hi
+        if hi >= until:
+            break
+    return out
+
+
 def model_config(args, vocab):
     return GPTConfig(vocab_size=vocab, block_size=args.T, n_layer=args.n_layer,
                      n_head=args.n_head, n_embd=args.n_embd)
@@ -101,6 +113,8 @@ def main(argv=None):
     ap.add_argument("--init_from", default=None, help="checkpoint to start from (switching)")
     ap.add_argument("--start_step", type=int, default=0)
     ap.add_argument("--only_final", action="store_true", help="save only the final checkpoint")
+    ap.add_argument("--dense_early", type=int, default=0,
+                    help="add dense checkpoints up to this step (no optimizer state except for AdamW)")
     ap.add_argument("--val_batches", type=int, default=64)
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -118,7 +132,8 @@ def main(argv=None):
     model.to(a.device)
     opt = make_optimizer(a.opt, model.parameters(), a.lr, a.wd)
     xv, yv = (t.to(a.device) for t in data.fixed_batch("val", 12345, a.val_batches, a.T))
-    save_at = {a.steps} if a.only_final else set(ckpt_steps(a.steps, a.n_ckpt))
+    regular = {a.steps} if a.only_final else set(ckpt_steps(a.steps, a.n_ckpt))
+    save_at = regular | (dense_steps(a.dense_early) if a.dense_early and not a.only_final else set())
     with open(os.path.join(a.out, "args.json"), "w") as f:
         json.dump({k: v for k, v in vars(a).items() if k != "device"} | {"n_params": model.num_params(), "ckpt_steps": sorted(save_at)}, f, indent=1)
 
@@ -128,7 +143,10 @@ def main(argv=None):
         if step in save_at:
             vl = heldout_loss(model, xv, yv)
             log.append({"step": step, "val_loss": vl, "time": time.time() - t0})
-            torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step,
+            # dense extras keep optimizer state only for AdamW (needed for preconditioned sharpness)
+            keep_opt = step in regular or a.opt == "adamw"
+            torch.save({"model": model.state_dict(), "opt": opt.state_dict() if keep_opt else {"state": {}},
+                        "step": step,
                         "lr": lr_at(min(step, a.steps - 1), a.lr, a.warmup, a.steps)},
                        os.path.join(a.out, f"ckpt_{step:06d}.pt"))
             print(f"step {step} val {vl:.4f} ({time.time() - t0:.0f}s)", flush=True)

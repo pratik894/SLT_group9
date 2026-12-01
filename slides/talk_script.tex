@@ -1,0 +1,140 @@
+\documentclass[14pt]{extarticle}
+\usepackage[margin=2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\definecolor{cue}{HTML}{B4501E}
+\newcommand{\cue}[1]{{\color{cue}\small\textbf{[#1]}}\ }
+\setlength{\parindent}{0pt}
+\linespread{1.15}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Talk script: When Do Optimizers Learn Different Functions?}\par\medskip
+Pratik Bhandari \textperiodcentered{} December 2, 2026 \textperiodcentered{} 8-minute slot\par\medskip
+{\small About 866 words. At a calm pace (about 130 words a minute) plus pauses for pointing, this runs about 7:30. Orange cues in brackets are actions, not words to say. Each numbered line is one breath: say it, pause, move on.}\par
+
+\bigskip
+{\Large\bfseries Slide 1. Title}\hfill{\large (0:10)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=1,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item Hi, I'm Pratik. Together with Anthony, I worked on one question: when different optimizers reach the same loss, do they learn the same function?
+  \item I ran the experiments and the representation analysis, so that's what I'll show you.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 2. The question}\hfill{\large (0:45)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=2,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}We train the same network, from the same starting weights, with three optimizers: SGD with momentum, AdamW, and Lion.
+  \item Then we ask: once they reach the same loss, have they learned the same thing?
+  \item Two design choices make this a fair comparison.
+  \item First, we compare at matched loss, not matched step. The optimizers train at different speeds, so comparing at the same step would mostly measure speed.
+  \item Second, we compare against a noise floor: how different two runs of the same optimizer are when we only change the data order. A difference only counts if it beats that floor.
+  \item And we look through two lenses: the model's predictions, and its internal representations.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 3. Setup}\hfill{\large (0:40)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=3,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}The model is a small GPT: 4 layers, about 4 million parameters, trained on TinyStories for 5,000 steps.
+  \item Each optimizer gets its own tuned learning rate and three data-order seeds. That's nine runs, all from the same initialization.
+  \item \cue{point to the red curve}On the right are the loss curves. AdamW, in red, is the fastest early on.
+  \item \cue{point to the blue and green curves}SGD in blue and Lion in green catch up later, and all three end near the same loss.
+  \item Those different speeds are exactly why we compare at matched loss.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 4. Two distances}\hfill{\large (1:00)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=4,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}We use two distances.
+  \item \cue{point to the first line}For predictions, we use Jensen-Shannon divergence between the two models' next-token distributions.
+  \item \cue{point to the formula}For representations, we use GULP.
+  \item The idea: train a ridge-regularized linear probe on each model's hidden features. GULP bounds how differently those two probes could predict, for any target.
+  \item If GULP is zero, no linear probe can tell the two representations apart.
+  \item It ignores rotations of the hidden space, which differ arbitrarily between runs, and it's a true metric.
+  \item Lambda is a resolution knob: small lambda counts all directions equally, large lambda focuses on the dominant ones.
+  \item We measure it at six points in the network, from the embeddings to the final layer.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 5. Hypotheses}\hfill{\large (0:30)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=5,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}We had four hypotheses.
+  \item H1: the optimizers follow the same path, just at different speeds.
+  \item H2: they start to differ when the sharpness of the loss reaches the edge-of-stability threshold.
+  \item H3: the differences are concentrated on rare tokens.
+  \item H4: the later layers diverge first.
+  \item Spoiler: most of these failed, and that turned out to be informative.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 6. Predictions differ, but only modestly}\hfill{\large (0:40)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=6,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}First, the predictions.
+  \item The x-axis is loss, decreasing to the right, so training goes left to right. Dashed lines are the seed floors; solid lines are optimizer pairs.
+  \item \cue{point to the purple and cyan lines}The SGD pairs jump above the floor very early and stay there.
+  \item \cue{point to the orange line}AdamW versus Lion stays on the floor for a long time.
+  \item \cue{point to the right end}By the end, the prediction gap is small: only 10 to 20 percent above the floor.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 7. Main result}\hfill{\large (1:00)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=7,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}Now the main result: the representations.
+  \item Each panel is one layer, from the embeddings at top left to the final layer at bottom right.
+  \item \cue{point to the right end of a panel}In every layer, all three solid lines end above all the dashed floors.
+  \item So at the same loss, the three optimizers have measurably different internal representations. Below a loss of about 2.8, that gap never closes.
+  \item \cue{point to the purple and cyan lines}SGD is the odd one out: it's the most different from both others.
+  \item \cue{point to the orange line}AdamW and Lion are the closest pair, and early on they follow the same path.
+  \item That early shared path is the one part of H1 that holds.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 8. Where and when does the gap open?}\hfill{\large (0:40)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=8,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}Where in the network does the gap open?
+  \item Rows are layers, columns are loss levels. Dark red means far above the floor.
+  \item If H4 were right, the top rows would turn red first.
+  \item \cue{run your hand down one column}Instead, the colour changes in whole columns: all layers separate together.
+  \item And the gap is largest in the middle blocks, not at the top. So H4 is not supported.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 9. Stability threshold}\hfill{\large (0:45)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=9,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}Next: is the divergence triggered by the edge of stability?
+  \item \cue{point to the left panel}For SGD with momentum, the threshold is 3.8 over the learning rate. That's the dashed line.
+  \item \cue{point to the dotted vertical line}The gap opens here, around steps 8 to 17.
+  \item \cue{point to where the blue curve meets the dashed line}But sharpness only reaches the threshold at step 24, after the gap has opened.
+  \item \cue{point to the middle panel}AdamW sits at its threshold from the very first steps, so the threshold can't time anything.
+  \item So H2 is not supported.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 10. High-variance directions}\hfill{\large (0:40)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=10,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}How big is the gap, and what kind of difference is it?
+  \item Each bar is the distance divided by the floor, so one means no difference.
+  \item \cue{sweep along the bars, left to right}Every bar is above one, for every metric, and the bars grow as lambda grows.
+  \item That means the optimizers differ mainly in the dominant directions of the representation.
+  \item \cue{point from the left panel to the right panel}The middle layer differs more than the final layer. At the output, the gap is about 1.2 to 1.4 times the floor, close to what JS shows. Inside, it's up to 2 times.
+  \item So output metrics understate the difference.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 11. Verdict}\hfill{\large (0:30)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=11,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}To sum up.
+  \item \cue{point down the table}H1 holds only partly. H2, H3 and H4 are not supported.
+  \item \cue{point to the orange box}At equal loss, SGD with momentum, AdamW and Lion learn measurably different representations: mostly in the dominant directions, and most in the middle of the network.
+  \item Looking only at the outputs hides most of this.
+\end{enumerate}
+\newpage
+{\Large\bfseries Slide 12. Limitations and next steps}\hfill{\large (0:20)}\par\smallskip
+\begin{center}\fbox{\includegraphics[page=12,width=0.42\linewidth]{presentation.pdf}}\end{center}
+\begin{enumerate}[leftmargin=1.6em,itemsep=8pt]
+  \item \cue{click}The main limitation is scale: one small model, one dataset, three seeds.
+  \item Next, we'd test larger models and switching optimizers mid-training.
+  \item Thank you. I'm happy to take questions.
+\end{enumerate}
+\end{document}

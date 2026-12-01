@@ -38,6 +38,20 @@ def first_reach(losses, level):
     return None
 
 
+# Matching tolerance (nats): a run is "at" loss level l at the checkpoint whose held-out loss is
+# nearest to l, and only if that loss is within MATCH_TOL of l. Otherwise the point is left out (NaN),
+# so two runs are compared at most 2 x MATCH_TOL apart in loss. (Earlier versions took the first
+# checkpoint at or below l, which with sparse early checkpoints could overshoot by ~0.3 nats.)
+MATCH_TOL = 0.05
+
+
+def match(losses, level, tol=None):
+    tol = MATCH_TOL if tol is None else tol
+    d = np.abs(np.asarray(losses, dtype=float) - level)
+    i = int(np.nanargmin(d))
+    return i if d[i] <= tol else None
+
+
 def loss_grid(runs, n=40):
     """Loss levels reached by every run, from just below init loss to the best common loss."""
     hi = min(r["loss"][1] for r in runs)  # skip step 0, where all runs are identical
@@ -57,7 +71,7 @@ def matched_step(ra, rb):
 def matched_loss(ra, rb, grid):
     out = []
     for l in grid:
-        i, j = first_reach(ra["loss"], l), first_reach(rb["loss"], l)
+        i, j = match(ra["loss"], l), match(rb["loss"], l)
         if i is None or j is None:
             out.append((l, np.nan, np.nan, np.nan, np.nan))
             continue
@@ -92,7 +106,12 @@ def onset(levels, d_ab, floor_mean, floor_sd, k=2.0, consecutive=2, tol=0.005):
     return first, lasting
 
 
-def analyze(runs_by_opt, n_grid=40):
+def _step_at(r, level):
+    i = match(r["loss"], level)
+    return r["steps"][i if i is not None else first_reach(r["loss"], level)]
+
+
+def analyze(runs_by_opt, n_grid=60):
     """runs_by_opt: {opt: {seed: run}}. Every optimizer must have the same seeds."""
     opts = list(runs_by_opt)
     seeds = sorted(next(iter(runs_by_opt.values())))
@@ -118,8 +137,8 @@ def analyze(runs_by_opt, n_grid=40):
                 continue
             l_star = grid[i]
             info[kind] = {"loss": float(l_star),
-                          "step_" + a: [runs_by_opt[a][s]["steps"][first_reach(runs_by_opt[a][s]["loss"], l_star)] for s in seeds],
-                          "step_" + b: [runs_by_opt[b][s]["steps"][first_reach(runs_by_opt[b][s]["loss"], l_star)] for s in seeds]}
+                          "step_" + a: [_step_at(runs_by_opt[a][s], l_star) for s in seeds],
+                          "step_" + b: [_step_at(runs_by_opt[b][s], l_star) for s in seeds]}
         res["pair"][f"{a}-{b}"] = {"step": [x.tolist() for x in st], "loss": [x.tolist() for x in ml],
                                    "onset": info}
     return res
