@@ -1,0 +1,16 @@
+sgd   lr 0.01    train loss 0.5: 6420 steps
+sgd   lr 0.03    train loss 0.5: 2660 steps
+sgd   lr 0.1     train loss 0.5: 2860 steps
+sgd   lr 0.3     train loss 0.5: not reached
+adam  lr 0.0003  train loss 0.5: 6920 steps
+adam  lr 0.001   train loss 0.5: 2420 steps
+adam  lr 0.003   train loss 0.5: 1640 steps
+adam  lr 0.01    train loss 0.5: not reached
+lion  lr 3e-05   train loss 0.5: 11700 steps
+lion  lr 0.0001  train loss 0.5: 3740 steps
+lion  lr 0.0003  train loss 0.5: 1840 steps
+lion  lr 0.001   train loss 0.5: 14820 steps
+muon  lr 0.001   train loss 0.5: 3620 steps
+muon  lr 0.003   train loss 0.5: 1460 steps
+muon  lr 0.01    train loss 0.5: 920 steps
+muon  lr 0.03    train loss 0.5: not reached

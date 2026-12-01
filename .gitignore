@@ -1,10 +1,39 @@
+# Python
 __pycache__/
 *.pyc
-runs/
+.venv/
+
+# Data, checkpoints, model weights and big arrays (regenerate with the scripts)
 data/
 data_raw/
+/runs/
+/runs_*/
 *.pt
+*.pth
+*.ckpt
+*.safetensors
 *.npy
-*.aux
+*.npz
+*.tgz
+*.zip
+
+# Run output on the server
+run.log
+run.log.prev
 *.log
+!results_gpu_v2/logs/**/*.log
+
+# LaTeX build files
+*.aux
 *.out
+*.nav
+*.snm
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+# Secrets and local settings
+.env
+*.pem
+.DS_Store
