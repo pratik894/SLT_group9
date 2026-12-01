@@ -29,14 +29,7 @@ def train_tokenizer(texts, vocab_size, path):
 
 
 def load_texts(source, raw_path=None, max_docs=None):
-    """Return (train_docs, val_docs) as lists of strings."""
-    if source == "tinystories":
-        from datasets import load_dataset
-
-        ds = load_dataset("roneneldan/TinyStories")
-        tr = ds["train"]["text"][: max_docs or None]
-        va = ds["validation"]["text"]
-        return list(tr), list(va)
+    """Return (train_docs, val_docs) as lists of strings (text files only; TinyStories is streamed)."""
     with open(raw_path, encoding="utf-8") as f:
         text = f.read()
     # split on blank lines into "documents" and hold out every 10th contiguous chunk
@@ -50,26 +43,63 @@ def load_texts(source, raw_path=None, max_docs=None):
     return tr, va
 
 
-def prepare(out_dir, source, raw_path, vocab_size, max_docs=None):
-    os.makedirs(out_dir, exist_ok=True)
+def doc_batches(source, split, raw_path=None, max_docs=None, bs=10_000):
+    """Yield lists of documents, bs at a time, without holding the whole corpus in memory.
+    TinyStories is read from the Arrow files that Hugging Face memory-maps on disk."""
+    if source == "tinystories":
+        from datasets import load_dataset
+
+        ds = load_dataset("roneneldan/TinyStories", split=split)
+        if split == "train" and max_docs:
+            ds = ds.select(range(min(max_docs, len(ds))))
+        for b in ds.iter(batch_size=bs):
+            yield b["text"]
+        return
     tr, va = load_texts(source, raw_path, max_docs)
-    tok = train_tokenizer(tr, vocab_size, os.path.join(out_dir, "tokenizer.json"))
+    docs = tr if split == "train" else va
+    for i in range(0, len(docs), bs):
+        yield docs[i:i + bs]
+
+
+def prepare(out_dir, source, raw_path, vocab_size, max_docs=None, tok_docs=300_000):
+    """Tokenizer trained on the first tok_docs training documents (plenty for a 4k BPE vocab);
+    both splits are then encoded in chunks and appended to the .bin files, so memory stays small."""
+    os.makedirs(out_dir, exist_ok=True)
+
+    def tok_iter():
+        n = 0
+        for b in doc_batches(source, "train", raw_path, max_docs):
+            yield b[: tok_docs - n]
+            n += len(b)
+            if n >= tok_docs:
+                return
+
+    tok = train_tokenizer(tok_iter(), vocab_size, os.path.join(out_dir, "tokenizer.json"))
     eot = tok.token_to_id("<|eot|>")
     sep = "\n\n" if source != "tinystories" else ""
-    for name, docs in (("train", tr), ("val", va)):
-        ids = []
-        for enc in tok.encode_batch([d + sep for d in docs]):
-            ids.extend(enc.ids)
-            if source == "tinystories":
-                ids.append(eot)
-        arr = np.array(ids, dtype=np.uint16)
-        arr.tofile(os.path.join(out_dir, f"{name}.bin"))
-        print(f"{name}: {len(arr):,} tokens")
-    train = np.fromfile(os.path.join(out_dir, "train.bin"), dtype=np.uint16)
-    counts = np.bincount(train, minlength=vocab_size)
+    counts = np.zeros(tok.get_vocab_size(), dtype=np.int64)
+    for name in ("train", "val"):
+        split = "train" if name == "train" else "validation"
+        total, path = 0, os.path.join(out_dir, f"{name}.bin")
+        with open(path + ".tmp", "wb") as f:
+            for k, docs in enumerate(doc_batches(source, split, raw_path, max_docs)):
+                ids = []
+                for enc in tok.encode_batch([d + sep for d in docs]):
+                    ids.extend(enc.ids)
+                    if source == "tinystories":
+                        ids.append(eot)
+                arr = np.array(ids, dtype=np.uint16)
+                arr.tofile(f)
+                total += len(arr)
+                if name == "train":
+                    counts += np.bincount(arr, minlength=len(counts))
+                if k % 20 == 19:
+                    print(f"  {name}: {total:,} tokens so far", flush=True)
+        os.replace(path + ".tmp", path)
+        print(f"{name}: {total:,} tokens", flush=True)
     np.save(os.path.join(out_dir, "train_counts.npy"), counts)
     with open(os.path.join(out_dir, "meta.json"), "w") as f:
-        json.dump({"vocab_size": tok.get_vocab_size(), "source": source}, f)
+        json.dump({"vocab_size": tok.get_vocab_size(), "source": source, "tok_docs": tok_docs}, f)
 
 
 class Data:
@@ -107,5 +137,6 @@ if __name__ == "__main__":
     ap.add_argument("--raw", default=None, help="text file when --source text")
     ap.add_argument("--vocab", type=int, default=4096)
     ap.add_argument("--max_docs", type=int, default=None)
+    ap.add_argument("--tok_docs", type=int, default=300_000, help="documents used to train the BPE tokenizer")
     a = ap.parse_args()
-    prepare(a.out, a.source, a.raw, a.vocab, a.max_docs)
+    prepare(a.out, a.source, a.raw, a.vocab, a.max_docs, a.tok_docs)

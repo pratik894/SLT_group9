@@ -1,0 +1,216 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme[progressbar=frametitle,numbering=fraction]{metropolis}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\graphicspath{{figures/}}
+
+\definecolor{sgd}{HTML}{1F77B4}
+\definecolor{adamw}{HTML}{D62728}
+\definecolor{lion}{HTML}{2CA02C}
+\definecolor{good}{HTML}{2E7D32}
+\definecolor{bad}{HTML}{C62828}
+\definecolor{mid}{HTML}{EF6C00}
+\newcommand{\yes}{\textcolor{good}{\textbf{Supported}}}
+\newcommand{\no}{\textcolor{bad}{\textbf{Not supported}}}
+\newcommand{\partly}{\textcolor{mid}{\textbf{Partly}}}
+
+\title{When Do Optimizers Learn Different Functions?}
+\subtitle{Project 46: experiments and representation (GULP) analysis}
+\author{Pratik Bhandari \quad {\small (with Anthony Wang)}}
+\institute{9.520 / 6.7910, Fall 2026}
+\date{December 2, 2026}
+
+\begin{document}
+
+\maketitle
+
+% ------------------------------------------------------------------
+\begin{frame}{The question}
+  \small
+  \begin{itemize}
+    \item Train the same network from the same init with \textcolor{sgd}{SGD+momentum}, \textcolor{adamw}{AdamW} and \textcolor{lion}{Lion}.
+    \item When they reach the \alert{same loss}, have they learned the \alert{same function}?
+  \end{itemize}
+  \vspace{0.3em}
+  \textbf{How we compare them}
+  \begin{itemize}
+    \item \textbf{Matched loss}, not matched step: optimizers move at different speeds, so compare checkpoints with equal held-out loss.
+    \item \textbf{Seed noise floor} $D_{AA'}$: distance between two data-order seeds of the \emph{same} optimizer. A gap only counts if $D_{AB}$ is clearly above it.
+    \item Two lenses: \textbf{predictions} (JS divergence of next-token distributions) and \textbf{representations} (GULP distance, layer by layer).
+  \end{itemize}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Setup}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{itemize}
+        \item nanoGPT-style decoder: 4 layers, 4 heads, $d=256$, context 256 ($\approx$4M params)
+        \item TinyStories, 4k BPE, 5{,}000 steps, cosine LR with 200 warmup
+        \item LR tuned per optimizer by sweep:\\ SGD+mom $0.3$, AdamW $10^{-2}$, Lion $10^{-3}$
+        \item 3 data-order seeds each (9 runs), shared init
+        \item 136 checkpoints per run, dense in the first 512 steps; matched pairs within 0.08 nats
+        \item Run on an AMD RX~7900 (ROCm)
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{F0_loss_curves.png}\\
+      {\footnotesize AdamW is fastest; all three end near loss 1.8--1.9.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Two distances}
+  \textbf{Predictions:} $D^{\text{JS}}_{AB}(\ell) = \mathbb{E}_x\,\mathrm{JS}\big(p_A(\cdot\mid x)\,\|\,p_B(\cdot\mid x)\big)$ at matched loss $\ell$.
+
+  \vspace{0.6em}
+  \textbf{Representations: GULP} {\small (Boix-Adser\`a et al., NeurIPS 2022)}\\[0.2em]
+  {\small Uniform bound on how differently a $\lambda$-ridge linear probe behaves on two feature maps $\phi,\psi$:}
+  {\small\[
+    \hat d_\lambda^2 = \operatorname{tr}\!\big(\Sigma_\phi^{-\lambda}\Sigma_\phi\Sigma_\phi^{-\lambda}\Sigma_\phi\big)
+    + \operatorname{tr}\!\big(\Sigma_\psi^{-\lambda}\Sigma_\psi\Sigma_\psi^{-\lambda}\Sigma_\psi\big)
+    - 2\operatorname{tr}\!\big(\Sigma_\phi^{-\lambda}\Sigma_{\phi\psi}\Sigma_\psi^{-\lambda}\Sigma_{\psi\phi}\big),
+    \quad \Sigma^{-\lambda} = (\Sigma+\lambda I)^{-1}
+  \]}
+  \begin{itemize}\small
+    \item Invariant to rotations of the hidden space (arbitrary across runs); a true metric.
+    \item $\lambda$ sets the resolution: small $\lambda \to$ CCA-like, large $\lambda \to$ CKA-like.
+    \item Residual stream at 6 points (embeddings, 4 blocks, final LN), $n=4{,}096$ held-out tokens. Headline $\lambda=0.1$; CCA, CKA, Procrustes as baselines.
+  \end{itemize}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Hypotheses}
+  \begin{description}[H2]
+    \item[H1] \textbf{Same path, different speeds:} at matched loss, $D_{AB}$ stays in the seed-floor band.
+    \item[H2] \textbf{Stability threshold:} divergence starts when sharpness reaches the edge of stability: $3.8/\eta$ for SGD+momentum ($\beta=0.9$), $38/\eta$ for preconditioned Adam.
+    \item[H3] \textbf{Rare tokens:} the gap is concentrated on positions with rare target tokens.
+    \item[H4] \textbf{Top-down:} later layers diverge first; embeddings stay close longest.
+  \end{description}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Predictions differ, but only modestly}
+  \begin{columns}[c]
+    \begin{column}{0.56\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{F2_js_vs_matched_loss.png}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \small
+      \begin{itemize}
+        \item SGD leaves the floor early (loss $\approx$7.1) and stays above it.
+        \item AdamW and Lion follow each other until late.
+        \item At the end JS is only $1.1$--$1.2\times$ the floor, and cannot separate AdamW from Lion (AdamW's own floor is large).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Main result: representations differ at equal loss}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{G2_gulp_two_rows.png}\\
+      {\footnotesize GULP ($\lambda=0.1$) at matched loss, one panel per layer; dashed = seed floors.}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \small
+      \begin{itemize}
+        \item Every optimizer pair sits above the seed floor in \alert{every layer}; the gap is \alert{lasting below loss 2.8}.
+        \item \textcolor{sgd}{SGD+mom} is the most different from both others; \textcolor{adamw}{AdamW}--\textcolor{lion}{Lion} is the closest pair in every layer and metric.
+        \item Early on, AdamW and Lion share a path (at the floor until loss 7.4); SGD departs within its first 10--15 steps.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Where and when does the gap open?}
+  \begin{columns}[c]
+    \begin{column}{0.62\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{G3_layer_loss_heatmap.png}\\
+      {\footnotesize Colour: $(D_{AB}-\text{floor})/\text{floor sd}$}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \small
+      \begin{itemize}
+        \item No top-down order: the lasting gap opens at loss $\approx$2.8 in \alert{all layers at once}.
+        \item Largest in the \alert{middle blocks}: at $\lambda=1$, blocks 2--3 are $1.8\times$ the floor vs $1.4\times$ at the final LN.
+        \item $\Rightarrow$ H4 not supported.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Is the divergence timed by the stability threshold?}
+  \centering
+  \includegraphics[width=0.9\textwidth]{F3_sharpness.png}
+  \begin{itemize}\small
+    \item SGD reaches $3.8/\eta$ at step 24 (loss 6.5), \alert{after} the gap opened (steps 8--17). The SGD gap peaks at step 17 and shrinks once SGD sits on the threshold.
+    \item AdamW's preconditioned sharpness is at $38/\eta$ from the first steps, so it cannot time anything. Lion has no classical threshold.
+    \item $\Rightarrow$ H2 not supported.
+  \end{itemize}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{The gap lives in high-variance directions}
+  \centering
+  \includegraphics[width=0.7\textwidth]{G4_lambda_sweep_baselines.png}
+  \begin{itemize}\small
+    \item Gap grows with $\lambda$: largest for CKA (up to $5.7\times$ the floor), smallest for CCA ($1.07$--$1.37\times$). The optimizers differ in the \alert{dominant directions}, not the small-variance tail.
+    \item \alert{Inside $>$ outputs}: final layer $1.17$--$1.36\times$ (matches JS), middle blocks $1.5$--$2\times$.
+  \end{itemize}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Verdict}
+  \centering
+  \small
+  \begin{tabular}{@{}p{0.27\textwidth}p{0.2\textwidth}p{0.47\textwidth}@{}}
+    \toprule
+    Hypothesis & Verdict & Evidence \\
+    \midrule
+    H1 same path, different speeds & \partly & Holds for AdamW vs Lion early; fails for SGD and fails late \\
+    H2 stability threshold & \no & SGD hits $3.8/\eta$ after the gap opens \\
+    H3 rare tokens & \no & $1.23$--$1.30\times$ floor in every frequency bucket \\
+    H4 later layers first & \no & Lasting gap opens in all layers at loss 2.8; peak in middle blocks \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  \begin{alertblock}{Takeaway}
+    At equal loss, SGD+momentum, AdamW and Lion learn measurably different representations, mostly in high-variance directions and most in the middle of the network. Output-level metrics like JS understate this.
+  \end{alertblock}
+\end{frame}
+
+% ------------------------------------------------------------------
+\begin{frame}{Limitations and next steps}
+  \begin{itemize}\small
+    \item One small model and dataset (4M params, TinyStories); 3 seeds per optimizer.
+    \item GULP is an upper bound on ridge-probe gaps, not an exact task gap.
+    \item Token positions come from 64 sequences, so effective $n < 4{,}096$ (the floor uses the same positions, so the comparison stays fair).
+    \item Next: larger models, optimizer switching mid-training, and whether the representation gap shows up on downstream probes.
+  \end{itemize}
+  \vspace{0.5em}
+  \centering
+  \Large Thank you! \quad Questions?
+\end{frame}
+
+% ------------------------------------------------------------------
+\appendix
+\begin{frame}{Backup: gap by target-token frequency (H3)}
+  \centering
+  \includegraphics[width=0.75\textwidth]{G7_frequency_buckets.png}\\
+  {\small The rarest bucket (432 tokens) is at $1.29\times$, the same as all tokens subsampled to equal $n$.}
+\end{frame}
+
+\end{document}

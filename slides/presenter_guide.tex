@@ -1,0 +1,516 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{sgdc}{HTML}{1F77B4}
+\definecolor{adamc}{HTML}{D62728}
+\definecolor{lionc}{HTML}{2CA02C}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage[most]{tcolorbox}
+\newenvironment{terms}{\begin{tcolorbox}[breakable,enhanced,colback=blue!3,colframe=blue!35!black,boxrule=0.5pt,arc=2pt,title={Terms on this slide},fonttitle=\bfseries\small,left=6pt,right=6pt]\small}{\end{tcolorbox}}
+\newcommand{\termhead}[1]{\par\smallskip\noindent\textbf{#1}\par\nopagebreak}
+
+\setlist{itemsep=2pt,topsep=3pt}
+\titleformat{\subsection}{\large\bfseries}{}{0pt}{}
+\newcommand{\say}[1]{\par\noindent\colorbox{black!6}{\parbox{\dimexpr\linewidth-2\fboxsep}{\textbf{Say, line by line:}\newline\emph{#1}}}\par\smallskip}
+\newcommand{\slidepic}[1]{\begin{center}\fbox{\includegraphics[page=#1,width=0.55\linewidth]{presentation.pdf}}\end{center}}
+\newcommand{\q}[1]{\item[\textbf{Q.}] \textbf{#1}\par\nopagebreak}
+\newcommand{\ans}{\item[\textbf{A.}]}
+
+\title{Presenter guide: When Do Optimizers Learn Different Functions?}
+\author{Pratik Bhandari \quad (Project 46, with Anthony Wang)}
+\date{Final presentation, December 2, 2026 \quad 8 min talk + about 5 min Q\&A}
+
+\begin{document}
+\maketitle
+
+\section*{How to use this guide}
+Part 1 goes slide by slide. Wherever a slide introduces new terms, a shaded ``Terms on this slide'' box explains, from scratch, each new term the slide uses (loss, nats, the model, JS, GULP, sharpness, how to read the plots, and so on), right where it first appears. Then comes what is on the slide, how to read the figure, what to say, and the time budget. The grey ``Say'' boxes hold the full word-for-word script, one numbered line at a time, with actions in brackets (the same script is in talk\_script.pdf in large print). Part 2 is the Q\&A: the questions you are likely to get, grouped by topic, each with a short answer you can give out loud and the numbers to back it up.
+
+\textbf{Time plan (8:00 total).} Title 0:10, question 0:45, setup 0:40, distances 1:00, hypotheses 0:30, JS 0:40, main result 1:00, heat map 0:40, sharpness 0:45, $\lambda$ sweep 0:40, verdict 0:30, limitations 0:20. That is 7:40, which leaves 20 seconds of slack. If you run long, shorten slides 5 and 12 first; never cut slide 7.
+
+\textbf{Key numbers to have in your head.}
+\begin{itemize}
+  \item Model: 4 layers, 4 heads, $d=256$, context 256, 4.26M parameters. TinyStories, 4k BPE, batch $64\times256$, 5{,}000 steps, cosine schedule with 200 warmup steps, gradient clipping 1.0, no weight decay.
+  \item LRs: SGD+momentum 0.3 ($\beta=0.9$), AdamW $10^{-2}$ ($\beta=(0.9,0.95)$), Lion $10^{-3}$ ($\beta=(0.9,0.99)$).
+  \item 3 data-order seeds per optimizer, same initialization for all 9 runs. 136 checkpoints per run.
+  \item Final held-out loss: SGD 1.91--1.92, AdamW 1.77--1.78, Lion 1.91--1.92. The last common matched loss is 1.924.
+  \item GULP: $n=4{,}096$ token positions, headline $\lambda=0.1$. Final layer $1.17$--$1.36\times$ the seed floor; middle blocks $1.5$--$2\times$ at $\lambda=1$; CKA up to $5.7\times$; CCA $1.07$--$1.37\times$.
+  \item JS: final $1.1$--$1.2\times$ the floor.
+  \item SGD hits $3.8/\eta$ at step 24 (loss 6.5); the SGD gap opened at SGD steps 8--17.
+  \item Lasting GULP gap: below loss $\approx2.8$ in all layers.
+\end{itemize}
+
+\newpage
+\part*{Part 1: Slide by slide}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 1. Title (0:10)}
+\slidepic{1}
+\textbf{What it shows.} Title, your name, Anthony as partner, the course.
+\say{1. Hi, I'm Pratik. Together with Anthony, I worked on one question: when different optimizers reach the same loss, do they learn the same function?\newline 2. I ran the experiments and the representation analysis, so that's what I'll show you.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 2. The question (0:45)}
+\slidepic{2}
+\begin{terms}
+\termhead{Matched loss}
+Every run saves \textbf{checkpoints} (copies of the weights) at 136 moments during training, very frequently early on. To compare at loss 4.0, we take from each run the checkpoint whose held-out loss is closest to 4.0 and compare those. We do this on a grid of loss values from 8.2 down to 1.924, the lowest loss that all 9 runs reached. Comparing at the same \emph{step} instead would mostly compare a fast optimizer's good model with a slow optimizer's bad one.
+\emph{If asked:} ``We compare models of equal quality, not models of equal training time.''
+\termhead{Seeds, initialization and the noise floor}
+\begin{itemize}
+  \item \textbf{Initialization}: the random starting weights. All 9 runs use the \emph{same} starting weights.
+  \item \textbf{Seed}: a number that fixes a random choice. Our \textbf{data-order seed} decides the order in which training batches are shown. Three seeds per optimizer $\Rightarrow$ 3 optimizers $\times$ 3 seeds = 9 runs.
+  \item \textbf{Noise floor $D_{AA'}$}: the distance between two runs with the \emph{same} optimizer but different data order. It tells you how different two models are ``by chance''. With 3 seeds, each optimizer has 3 seed pairs.
+  \item \textbf{Cross-optimizer distance $D_{AB}$}: the distance between a run of optimizer A and a run of optimizer B, averaged over the 9 seed combinations.
+  \item \textbf{Ratio to floor $D_{AB}/D_{AA'}$}: 1.0 means ``no more different than chance''; 1.3 means 30\% more different than chance.
+  \item \textbf{Standard deviation (sd) and ``floor band''}: the spread of the floor across seed pairs. ``Above the floor band'' means above floor mean $+\,2$ sd.
+\end{itemize}
+\termhead{Predictions vs representations}
+\begin{itemize}
+  \item \textbf{Predictions}: the model's output, a probability distribution over the next token at each position.
+  \item \textbf{Representations}: the internal vectors (the residual stream) at each layer, for a fixed set of 4{,}096 token positions from held-out text. At one layer, a representation is a $4096\times256$ table: one 256-number vector per position.
+  \item Two models can make very similar predictions while computing them through different internal features. Comparing representations asks whether they compute the same intermediate features.
+\end{itemize}
+\end{terms}
+
+\textbf{What it shows.} The research question and the three ideas that make the comparison fair: matched loss, the seed noise floor, and two different lenses (predictions and representations).
+
+\textbf{Points to make.}
+\begin{itemize}
+  \item Loss is a single number; many different functions can have the same loss. Optimizers have different implicit biases, so they might land on different solutions.
+  \item \emph{Matched loss}: AdamW is much faster than the others early on. Comparing at the same step would mostly measure speed. So for each loss level we take the checkpoint of each run that reached that loss and compare those.
+  \item \emph{Noise floor}: two runs of the \emph{same} optimizer with different data order are not identical either. That distance $D_{AA'}$ is the baseline. We only claim a difference when the cross-optimizer distance $D_{AB}$ is clearly above it.
+  \item Two lenses: what the model outputs (next-token distributions) and what it computes internally (hidden representations).
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} We train the same network, from the same starting weights, with three optimizers: SGD with momentum, AdamW, and Lion.\newline 2. Then we ask: once they reach the same loss, have they learned the same thing?\newline 3. Two design choices make this a fair comparison.\newline 4. First, we compare at matched loss, not matched step. The optimizers train at different speeds, so comparing at the same step would mostly measure speed.\newline 5. Second, we compare against a noise floor: how different two runs of the same optimizer are when we only change the data order. A difference only counts if it beats that floor.\newline 6. And we look through two lenses: the model's predictions, and its internal representations.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 3. Setup (0:40)}
+\slidepic{3}
+\begin{terms}
+\termhead{The model: a small GPT (``nanoGPT'')}
+\begin{itemize}
+  \item \textbf{Language model.} A program that reads some text and outputs, for the next piece of text, a probability for every possible option. ``Once upon a'' $\to$ ``time'' 92\%, ``hill'' 1\%, \ldots
+  \item \textbf{Token.} The unit the model reads and predicts. Text is cut into pieces (whole words, parts of words, punctuation). We use a \textbf{BPE tokenizer} (byte-pair encoding) with a vocabulary of 4{,}096 tokens: it starts from characters and repeatedly merges the most common pairs, so common words become one token and rare words are split into several.
+  \item \textbf{Transformer.} The architecture inside GPT models. Each token is first turned into a vector of numbers (the \textbf{embedding}, here 256 numbers, $d=256$). Then the vectors pass through a stack of \textbf{blocks} (we have 4 ``layers''). Each block has an \textbf{attention} part, which lets a token look at earlier tokens (4 \textbf{heads} = 4 attention patterns in parallel), and an \textbf{MLP} part, a small neural net applied to each token. A final \textbf{LayerNorm} rescales the vectors, and the \textbf{unembedding} (a linear map) turns the final vector into one score per vocabulary token; \textbf{softmax} turns the scores into probabilities.
+  \item \textbf{Residual stream.} Each block \emph{adds} its output to the vector it received, so there is one running vector per token that every block reads from and writes to. That running vector is what we call the \textbf{representation} at a given layer. We record it at 6 points: after the embedding, after each of the 4 blocks, and after the final LayerNorm.
+  \item \textbf{Context length 256.} The model sees at most 256 previous tokens.
+  \item \textbf{Parameters / weights.} The numbers the model learns: 4.26 million here (GPT-3 has 175 billion). ``nanoGPT'' is Andrej Karpathy's minimal GPT code; ours is a nanoGPT-style re-implementation.
+\end{itemize}
+\emph{If asked:} ``It's a 4-layer GPT with about 4 million parameters, so we could afford many runs and expensive analyses.''
+\termhead{The data: TinyStories (and Tiny Shakespeare)}
+\begin{itemize}
+  \item \textbf{TinyStories} is a dataset of short, simple children's stories written by GPT-3.5/4, designed so that even very small models learn grammar and basic story logic. That makes it a good testbed for small-scale experiments that still involve real language.
+  \item \textbf{Tiny Shakespeare} (about 1MB of Shakespeare's plays) is what we used for the early, CPU-only checkpoint runs, because the cloud environment could not download TinyStories. All results in the talk come from TinyStories on the GPU.
+  \item \textbf{Train vs held-out (validation) data.} The model learns from the training split. We measure on a separate held-out split it never trains on, so the numbers reflect real generalization, not memorization.
+\end{itemize}
+\termhead{Loss, ``held-out loss'' and ``nats''}
+\begin{itemize}
+  \item \textbf{Loss} is the number training tries to make small. For language models it is \textbf{cross-entropy}: for each position, take the probability the model gave to the token that actually came next, and compute $-\log(\text{that probability})$. Average over many positions.
+  \begin{itemize}
+    \item Model gives the right token probability 1 $\Rightarrow$ loss 0 (perfect).
+    \item Probability 0.5 $\Rightarrow$ loss $-\ln 0.5 = 0.69$.
+    \item Probability 0.01 $\Rightarrow$ loss 4.6.
+  \end{itemize}
+  \item \textbf{Held-out loss} is that average on the held-out data. It is the y-axis of the loss curves and the x-axis of all ``matched loss'' plots.
+  \item \textbf{Nats vs bits.} The unit depends on the logarithm. Natural log ($\ln$) gives \textbf{nats}; log base 2 gives \textbf{bits}. 1 nat $= 1.44$ bits. Our 1.92 nats $= 2.77$ bits per token.
+  \item \textbf{What the numbers mean here.} A model that knows nothing gives every one of the 4{,}096 tokens equal probability: loss $\ln 4096 = 8.32$ nats. That is why every curve starts near 8.3. At the end, loss 1.92 means the model on average gives the correct next token probability $e^{-1.92}\approx 0.15$ in the geometric-mean sense.
+  \item \textbf{Perplexity} $= e^{\text{loss}}$: ``the model is as unsure as if it were choosing uniformly among this many tokens.'' Start: 4{,}096. End: $e^{1.92}\approx 6.8$ for SGD and Lion, $e^{1.77}\approx 5.9$ for AdamW.
+\end{itemize}
+\emph{If asked:} ``Held-out loss is the average negative log-probability the model assigns to the true next token on text it never trained on, measured in nats. It starts at 8.3, which is random guessing over 4{,}096 tokens, and ends around 1.9, a perplexity of about 7.''
+\termhead{Training and the optimizer}
+\begin{itemize}
+  \item \textbf{Gradient} $g$: for every weight, how much the loss would change if that weight were nudged. Training repeatedly moves the weights a little in the direction that lowers the loss.
+  \item \textbf{Step.} One update of all weights, computed on one \textbf{batch} of data. Our batch is 64 sequences of 256 tokens. We train for 5{,}000 steps.
+  \item \textbf{Optimizer.} The rule that turns gradients into weight updates. SGD+momentum, AdamW and Lion are three such rules (details in the box after slide 3).
+  \item \textbf{Learning rate $\eta$} (eta): the step size, i.e.\ how far weights move per step. Too small is slow; too large makes training unstable. Each optimizer needs a different value, so we tuned it with a \textbf{sweep}: short runs at several values, keeping the best.
+  \item \textbf{Warmup and cosine schedule.} The learning rate starts at 0, rises linearly over the first 200 steps (warmup, avoids early blow-ups), then decreases smoothly along a cosine curve to near 0 at step 5{,}000.
+  \item \textbf{Momentum $\beta$} (beta): instead of using only today's gradient, use a running average of recent gradients. $\beta=0.9$ means roughly the last 10 steps count. It smooths out noise and speeds up progress along consistent directions.
+  \item \textbf{Weight decay}: a pull of every weight toward 0 at each step, a form of regularization. We set it to 0 so the only difference between runs is the update rule.
+  \item \textbf{Gradient clipping 1.0}: if the gradient is very large, it is scaled down to length 1. A standard safety measure, applied equally to all optimizers.
+\end{itemize}
+\termhead{Reading the figures: basics}
+\begin{itemize}
+  \item \textbf{Log scale}: equal spacing for $\times10$ steps (1, 10, 100, 1{,}000). Used for training steps because most of the change happens early.
+  \item \textbf{Colours}: optimizers SGD+mom blue, AdamW red, Lion green; pairs SGD--AdamW purple, SGD--Lion cyan, AdamW--Lion orange.
+  \item \textbf{Figure names}: F-figures come from the prediction (JS) side, G-figures from the representation (GULP) side.
+\end{itemize}
+\end{terms}
+
+\textbf{What it shows.} The model and training details on the left; the loss curves (figure F0) on the right.
+
+\textbf{How to read F0.} Held-out loss in nats (defined in the box above) against training step on a log scale. One colour per optimizer; the three seeds of each overlap almost perfectly, so seed noise in the loss itself is tiny. AdamW (red) drops fastest; SGD (blue) and Lion (green) catch up to each other around step 100 and end together near 1.92; AdamW ends a bit lower at 1.77. The small spikes (SGD near step 40, Lion near step 30) are short instabilities early in training.
+
+\textbf{Points to make.}
+\begin{itemize}
+  \item Small model on purpose: 9 full runs plus Hessian computations and representation analysis on one GPU.
+  \item Each optimizer gets its own tuned LR from a sweep, so no one is handicapped. AdamW at $10^{-2}$ is an interior optimum (at $3\times10^{-2}$ it was worse).
+  \item Same initialization for all runs; only the optimizer and the data order change.
+  \item Dense checkpoints in the first 512 steps so that early matched-loss comparisons are accurate: matched pairs are within 0.08 nats.
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} The model is a small GPT: 4 layers, about 4 million parameters, trained on TinyStories for 5,000 steps.\newline 2. Each optimizer gets its own tuned learning rate and three data-order seeds. That's nine runs, all from the same initialization.\newline 3. \textup{\textbf{[point to the red curve]}} On the right are the loss curves. AdamW, in red, is the fastest early on.\newline 4. \textup{\textbf{[point to the blue and green curves]}} SGD in blue and Lion in green catch up later, and all three end near the same loss.\newline 5. Those different speeds are exactly why we compare at matched loss.}
+
+\subsection*{The three optimizers, and why these three}
+Use this if you have a few spare seconds on slide 3, or when someone asks. The colours are the same in every figure: \textcolor{sgdc}{\textbf{SGD+momentum is blue}}, \textcolor{adamc}{\textbf{AdamW is red}}, \textcolor{lionc}{\textbf{Lion is green}}. In the pair plots, purple is SGD vs AdamW, cyan is SGD vs Lion and orange is AdamW vs Lion.
+
+Notation: $g_t$ is the gradient at step $t$, $\theta$ the weights, $\eta$ the learning rate. All operations are per weight.
+
+\begin{description}[leftmargin=1.2em,labelindent=0pt]
+  \item[{\textcolor{sgdc}{SGD with momentum} (blue), $\eta=0.3$, $\beta=0.9$.}]
+  \[ m_t = \beta\, m_{t-1} + g_t, \qquad \theta_t = \theta_{t-1} - \eta\, m_t. \]
+  In plain words: keep a running sum of past gradients (the ``velocity'') and step along it. Every weight shares \emph{one global learning rate}, so a weight with a large gradient moves a lot and a weight with a small gradient barely moves. With $\beta=0.9$ the classical stability threshold is $(2+2\beta)/\eta = 3.8/\eta$: if the sharpness (top Hessian eigenvalue) goes above it, training oscillates and is pushed back down. That is the threshold on slide 9.
+
+  \item[{\textcolor{adamc}{AdamW} (red), $\eta=10^{-2}$, $\beta_1=0.9$, $\beta_2=0.95$.}]
+  \[ m_t = \beta_1 m_{t-1} + (1-\beta_1) g_t, \quad v_t = \beta_2 v_{t-1} + (1-\beta_2) g_t^2, \quad \theta_t = \theta_{t-1} - \eta\,\frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon} \;(-\,\eta\lambda_{\text{wd}}\theta_{t-1}). \]
+  ($\hat m_t, \hat v_t$ are bias-corrected.) In plain words: momentum, but each weight's step is divided by a running estimate of that weight's gradient size. This \emph{adaptive per-weight scaling} makes every weight move at roughly the same speed, whatever its gradient scale. The ``W'' is decoupled weight decay; we set it to 0 to isolate the update rule. It is the default optimizer for training transformers, which is why it is fastest here. Its stability threshold applies to the preconditioned Hessian: $(2+2\beta_1)/((1-\beta_1)\eta) = 38/\eta$.
+
+  \item[{\textcolor{lionc}{Lion} (green), $\eta=10^{-3}$, $\beta_1=0.9$, $\beta_2=0.99$.}]
+  \[ \theta_t = \theta_{t-1} - \eta\,\operatorname{sign}\!\big(\beta_1 m_{t-1} + (1-\beta_1) g_t\big), \qquad m_t = \beta_2 m_{t-1} + (1-\beta_2) g_t. \]
+  In plain words: compute a momentum direction, then keep \emph{only its sign}. Every weight moves by exactly $\pm\eta$ each step. It was found by automated program search (Chen et al., 2023) and matches AdamW on many tasks with less memory (one state vector instead of two). Because the step size never depends on the gradient size, it has no classical stability threshold.
+\end{description}
+
+\textbf{Why these three.} They come from three different families of update rule, so together they span the main ways modern optimizers differ:
+\begin{enumerate}
+  \item \textbf{One global learning rate} (SGD+momentum): the classical baseline, the one most theory is about, and the one with a clean edge-of-stability threshold.
+  \item \textbf{Adaptive per-weight scaling} (AdamW): the standard for language models in practice.
+  \item \textbf{Sign-based updates} (Lion): an extreme form of per-weight normalization, where all magnitude information is thrown away.
+\end{enumerate}
+This gives a natural expected ordering: AdamW and Lion both normalize the step per weight, so they should be closer to each other than to SGD. That is exactly what we find (AdamW vs Lion is the closest pair in every layer and metric). All three use momentum, so the comparison is about \emph{how the step is scaled}, not about whether momentum is used.
+
+\say{We picked one optimizer from each of three families: SGD with momentum, which uses one learning rate for every weight; AdamW, which rescales each weight's step by its gradient history; and Lion, which keeps only the sign. That lets us ask whether the way the step is scaled changes what the network learns.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 4. Two distances (1:00)}
+\slidepic{4}
+\begin{terms}
+\termhead{JS divergence (comparing predictions)}
+\begin{itemize}
+  \item \textbf{KL divergence} $\mathrm{KL}(p\|q)=\sum_x p(x)\ln\frac{p(x)}{q(x)}$ measures how different two probability distributions are, but it is not symmetric and can be infinite.
+  \item \textbf{Jensen--Shannon (JS) divergence}: let $m=\tfrac12(p+q)$ be the average distribution; $\mathrm{JS}(p,q)=\tfrac12\mathrm{KL}(p\|m)+\tfrac12\mathrm{KL}(q\|m)$. It is symmetric, always between 0 and $\ln 2 = 0.69$ nats, and 0 only when the two distributions are identical.
+  \item We compute JS between the two models' next-token distributions at each held-out position and average. So a value like 0.12 nats means the models' predictions differ noticeably but are far from completely different.
+  \item \textbf{Top-1 agreement} (an extra metric in the code): how often both models put their highest probability on the same token.
+\end{itemize}
+\termhead{GULP and the baselines (comparing representations)}
+\begin{itemize}
+  \item \textbf{Why we cannot compare vectors directly.} Two runs can store the same information in rotated coordinates (unit 17 in one model plays the role of a mix of units 3 and 40 in the other). A good distance must ignore such rotations.
+  \item \textbf{Linear probe}: a simple linear model trained on top of the representation to predict some target (for example, ``is this token a noun?''). \textbf{Ridge regression} is a linear probe with a penalty $\lambda$ on large coefficients.
+  \item \textbf{GULP} (Boix-Adser\`a, Lawrence, Stepaniants, Rigollet, NeurIPS 2022): imagine training a ridge probe on each model's representation for \emph{every possible} target. GULP is an upper bound on how differently the two probes would predict, in the worst case over all targets of unit size. 0 means no linear probe can tell the representations apart.
+  \item \textbf{$\lambda$} (lambda): the ridge penalty. Representations have a few \textbf{high-variance directions} (directions along which the vectors spread out a lot, carrying most of the signal) and many \textbf{low-variance directions}. Small $\lambda$: the probe can use every direction, even tiny ones, so all directions count equally. Large $\lambda$: the probe effectively only uses the big directions. We sweep $\lambda$ from $10^{-6}$ to 1; the headline is 0.1.
+  \item \textbf{Covariance matrix $\Sigma$}: a $256\times256$ table describing how each pair of coordinates varies together. GULP only needs each representation's covariance and the cross-covariance between the two.
+  \item \textbf{Metric}: a distance with the triangle inequality ($d(A,C)\le d(A,B)+d(B,C)$). GULP is one; CKA is not.
+  \item \textbf{Baselines.} \textbf{CCA} (canonical correlation analysis) finds the best-matching directions in both representations and averages their correlations, treating all directions equally (like GULP with tiny $\lambda$). \textbf{CKA} (centered kernel alignment) compares the similarity structure between positions and is dominated by the biggest directions (like GULP with large $\lambda$). \textbf{Procrustes} finds the best rotation aligning one representation to the other and measures what is left.
+\end{itemize}
+\termhead{PCA and MDS (related tools, not on the slides)}
+\begin{itemize}
+  \item \textbf{PCA} (principal component analysis): finds the few directions along which a set of points varies most, so high-dimensional data can be drawn in 2D. Our earlier checkpoint report used it to draw training trajectories in ``prediction space''.
+  \item \textbf{MDS} (multidimensional scaling): like PCA but starting from a table of distances; it places points in 2D so that their distances match as well as possible. The code draws all checkpoints this way using GULP distances (figure G6, not in the talk).
+\end{itemize}
+\end{terms}
+
+\textbf{What it shows.} The two distances. JS divergence between next-token distributions, and the GULP distance between hidden representations, with its estimator.
+
+\textbf{How to explain GULP without the formula.} Imagine training a ridge-regularized linear probe on top of each model's hidden features to predict \emph{any} target. GULP is an upper bound, uniform over all unit-norm targets, on how differently the two probes would predict. If GULP is 0, no linear probe can tell the representations apart. The formula only needs covariances: each representation's own covariance and the cross-covariance between them, after centering and scaling to unit total variance.
+
+\textbf{Why it is the right tool.}
+\begin{itemize}
+  \item Invariant to rotations of the hidden space. Two runs can encode the same thing in rotated coordinates; that should not count as different.
+  \item Not invariant to arbitrary invertible linear maps, unlike CCA, so it still sees how variance is spread across directions.
+  \item A true metric (triangle inequality), so distances can be compared and embedded.
+  \item $\lambda$ is a resolution knob: small $\lambda$ weighs all directions equally (like CCA); large $\lambda$ focuses on high-variance directions (like CKA).
+\end{itemize}
+\textbf{Where we measure.} The residual stream at 6 points: after the embedding, after each of the 4 blocks, and after the final LayerNorm, on the same 4{,}096 held-out token positions for every run and checkpoint.
+\say{1. \textup{\textbf{[click]}} We use two distances.\newline 2. \textup{\textbf{[point to the first line]}} For predictions, we use Jensen-Shannon divergence between the two models' next-token distributions.\newline 3. \textup{\textbf{[point to the formula]}} For representations, we use GULP.\newline 4. The idea: train a ridge-regularized linear probe on each model's hidden features. GULP bounds how differently those two probes could predict, for any target.\newline 5. If GULP is zero, no linear probe can tell the two representations apart.\newline 6. It ignores rotations of the hidden space, which differ arbitrarily between runs, and it's a true metric.\newline 7. Lambda is a resolution knob: small lambda counts all directions equally, large lambda focuses on the dominant ones.\newline 8. We measure it at six points in the network, from the embeddings to the final layer.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 5. Hypotheses (0:30)}
+\slidepic{5}
+\begin{terms}
+\termhead{Sharpness, the Hessian and the edge of stability}
+\begin{itemize}
+  \item \textbf{Hessian $H$}: the matrix of second derivatives of the loss with respect to the weights. It describes the curvature of the loss surface around the current weights.
+  \item \textbf{Eigenvalue}: the curvature along one particular direction. The \textbf{top eigenvalue} $\lambda_{\max}(H)$ is the curvature in the steepest-curving direction. This is called \textbf{sharpness}: high sharpness means a narrow valley.
+  \item We compute it with \textbf{Hessian-vector products} and \textbf{power iteration} (repeatedly multiply a random vector by $H$; it lines up with the top direction), without ever building the huge $H$ itself.
+  \item \textbf{Stability threshold.} With step size $\eta$, gradient descent in a valley with curvature above $2/\eta$ overshoots further each step and blows up. With momentum $\beta$ the limit becomes $(2+2\beta)/\eta = 3.8/\eta$ for $\beta=0.9$. For Adam, the relevant curvature is that of the \textbf{preconditioned Hessian} $P^{-1}H$ (Adam divides each weight's step by its gradient size, which reshapes the valley), and the limit is $38/\eta$.
+  \item \textbf{Edge of stability} (Cohen et al., 2021): in practice sharpness rises during training until it hits the threshold, then hovers right at it for the rest of training. Our H2 asked whether the optimizers start to differ at the moment they reach it.
+\end{itemize}
+\termhead{Common versus rare tokens}
+We count how often each token appears in the training data. A token with frequency $>10^{-2}$ appears more than once per 100 tokens (``the'', ``.'', ``and''); one with frequency $<10^{-4}$ appears less than once per 10{,}000 (unusual names, rare words). A position is put in a bucket according to its \emph{target}, the token that should be predicted next. H3 asked whether the optimizers disagree mostly on rare targets.
+\end{terms}
+
+\textbf{What it shows.} The four hypotheses we set out to test.
+\begin{itemize}
+  \item \textbf{H1}, same path at different speeds: at matched loss, $D_{AB}$ stays inside the floor band.
+  \item \textbf{H2}, the divergence starts when sharpness (top Hessian eigenvalue) reaches the edge-of-stability threshold: $3.8/\eta$ for SGD with momentum 0.9, $38/\eta$ for Adam's preconditioned Hessian.
+  \item \textbf{H3}, the gap is concentrated on rare target tokens.
+  \item \textbf{H4}, later layers diverge first and the change spreads down.
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} We had four hypotheses.\newline 2. H1: the optimizers follow the same path, just at different speeds.\newline 3. H2: they start to differ when the sharpness of the loss reaches the edge-of-stability threshold.\newline 4. H3: the differences are concentrated on rare tokens.\newline 5. H4: the later layers diverge first.\newline 6. Spoiler: most of these failed, and that turned out to be informative.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 6. Predictions differ, but only modestly (0:40)}
+\slidepic{6}
+\begin{terms}
+\termhead{Reading matched-loss plots}
+\begin{itemize}
+  \item \textbf{Loss decreasing to the right.} In every ``matched loss'' plot, the x-axis runs from 8 (start of training) on the left to 2 (end) on the right, so you read training left to right.
+  \item \textbf{Solid vs dashed}: solid thick lines are cross-optimizer pairs $D_{AB}$; thin dashed lines are seed floors $D_{AA'}$. A solid line above all dashed lines means a real difference.
+  \item \textbf{Shaded bands}: spread across seeds (min to max, or $\pm$ sd).
+\end{itemize}
+\termhead{Onset}
+\textbf{Onset}: the loss level where $D_{AB}$ first rises clearly above the floor (above floor $+\,2$ sd and above $1.1\times$ floor, for two grid points in a row). \textbf{Lasting onset}: the point after which it never drops back.
+\end{terms}
+
+\textbf{How to read F2.} The x-axis is held-out loss, decreasing to the right, so training proceeds left to right. The y-axis is JS divergence in nats. Solid lines are cross-optimizer pairs ($D_{AB}$, mean over seeds, shaded band = spread). Dashed lines are the seed floors $D_{AA'}$ for each optimizer. Vertical dotted lines mark the first onset, where a pair first leaves the floor.
+
+\textbf{What to point at.}
+\begin{itemize}
+  \item The two SGD pairs (purple, cyan) jump off the floor at loss $\approx7.1$ and stay well above it through the middle of training.
+  \item AdamW vs Lion (orange) hugs the floors until loss $\approx4$.
+  \item Late in training (loss 3 to 2) all curves, including the floors, rise and come together. At the end JS is only $1.1$--$1.2\times$ the floor, and AdamW vs Lion sits on AdamW's own floor, so JS cannot separate them.
+\end{itemize}
+\textbf{Why the floor rises late.} As models learn more specific predictions, two seeds of the same optimizer also disagree more in absolute terms. That is why every claim is made relative to the floor.
+\say{1. \textup{\textbf{[click]}} First, the predictions.\newline 2. The x-axis is loss, decreasing to the right, so training goes left to right. Dashed lines are the seed floors; solid lines are optimizer pairs.\newline 3. \textup{\textbf{[point to the purple and cyan lines]}} The SGD pairs jump above the floor very early and stay there.\newline 4. \textup{\textbf{[point to the orange line]}} AdamW versus Lion stays on the floor for a long time.\newline 5. \textup{\textbf{[point to the right end]}} By the end, the prediction gap is small: only 10 to 20 percent above the floor.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 7. Main result: representations differ at equal loss (1:00)}
+\slidepic{7}
+\begin{terms}
+\termhead{Gaps in the lines}
+\begin{itemize}
+  \item \textbf{Gaps in lines / white stripes}: loss levels where no checkpoint was close enough to match, so nothing is plotted.
+\end{itemize}
+\end{terms}
+
+\textbf{How to read G2.} Six panels, one per measurement point: embeddings, blocks 1 to 4 (top row has emb, block 1, block 2; bottom row has block 3, block 4, final). In each panel the x-axis is matched held-out loss (training left to right) and the y-axis is GULP distance at $\lambda=0.1$. Solid thick lines: optimizer pairs. Thin dashed lines: seed floors. Gaps in the lines are loss levels where no checkpoint was close enough in loss to match.
+
+\textbf{What to point at.}
+\begin{itemize}
+  \item In every panel, all three solid lines end above all dashed floors: at the last common loss every pair differs in every layer.
+  \item The SGD pairs (purple and cyan) are the highest almost everywhere. AdamW vs Lion (orange) is the lowest pair.
+  \item In blocks 1--4 and final, SGD separates very early (loss 7--8), shortly after training starts.
+  \item AdamW vs Lion stays on the floor at first, then rises above it around loss 4--3.
+  \item Below loss $\approx2.8$, every pair stays above the floor in every layer from then on (the ``lasting'' onset).
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} Now the main result: the representations.\newline 2. Each panel is one layer, from the embeddings at top left to the final layer at bottom right.\newline 3. \textup{\textbf{[point to the right end of a panel]}} In every layer, all three solid lines end above all the dashed floors.\newline 4. So at the same loss, the three optimizers have measurably different internal representations. Below a loss of about 2.8, that gap never closes.\newline 5. \textup{\textbf{[point to the purple and cyan lines]}} SGD is the odd one out: it's the most different from both others.\newline 6. \textup{\textbf{[point to the orange line]}} AdamW and Lion are the closest pair, and early on they follow the same path.\newline 7. That early shared path is the one part of H1 that holds.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 8. Where and when does the gap open? (0:40)}
+\slidepic{8}
+\textbf{How to read G3.} One heat map per optimizer pair. Rows are layers (embedding at the bottom, final at the top); columns are matched loss levels (training left to right). Colour is the gap in units of the floor's standard deviation, $(D_{AB}-\text{floor})/\text{floor sd}$: white is ``same as the floor'', dark red is ``6 or more standard deviations above it''. White vertical stripes are missing loss levels.
+
+\textbf{What to point at.}
+\begin{itemize}
+  \item If H4 were true, the top rows would turn red first and the colour would spread downward. Instead the colour changes in whole columns: all layers separate together.
+  \item SGD vs Lion is red almost everywhere. SGD vs AdamW and AdamW vs Lion turn solidly red in every row near the right side (loss below $\approx2.8$).
+  \item The bottom row (embeddings) for AdamW vs Lion stays pale longest, so the token embeddings are the most similar thing between the two adaptive optimizers.
+  \item From the $\lambda$ sweep: the gap is largest in the middle blocks (blocks 2--3 at $1.8\times$ the floor at $\lambda=1$, against $1.4\times$ at the final LayerNorm).
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} Where in the network does the gap open?\newline 2. Rows are layers, columns are loss levels. Dark red means far above the floor.\newline 3. If H4 were right, the top rows would turn red first.\newline 4. \textup{\textbf{[run your hand down one column]}} Instead, the colour changes in whole columns: all layers separate together.\newline 5. And the gap is largest in the middle blocks, not at the top. So H4 is not supported.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 9. Is the divergence timed by the stability threshold? (0:45)}
+\slidepic{9}
+\textbf{How to read F3.} (Sharpness, Hessian and the thresholds are defined in the box under slide 5.) One panel per optimizer, both axes on a log scale. The y-axis is sharpness: the largest eigenvalue of the loss Hessian $\lambda_{\max}(H)$ on a fixed batch of 16 training sequences (median of 3 seeds, shaded min--max). Dashed black lines are stability thresholds; they move because the LR follows warmup and cosine decay. Vertical dotted lines mark the first onset steps from the JS analysis.
+\begin{itemize}
+  \item \textbf{SGD+momentum} (left): blue is $\lambda_{\max}(H)$. Dashed is $(2+2\beta)/\eta = 3.8/\eta$; dotted is the plain $2/\eta$ from our original plan, which is wrong for momentum. The onset lines are at step $\approx16$; sharpness only reaches the dashed line around step 24 and then rides on it (edge of stability) for the rest of training.
+  \item \textbf{AdamW} (middle): red is the preconditioned sharpness $\lambda_{\max}(P^{-1}H)$, the quantity that matters for Adam; grey is the raw Hessian. Dashed is $38/\eta$. Red sits on the threshold from the very first steps.
+  \item \textbf{Lion} (right): sign-based updates have no classical threshold, so only the sharpness is shown.
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} Next: is the divergence triggered by the edge of stability?\newline 2. \textup{\textbf{[point to the left panel]}} For SGD with momentum, the threshold is 3.8 over the learning rate. That's the dashed line.\newline 3. \textup{\textbf{[point to the dotted vertical line]}} The gap opens here, around steps 8 to 17.\newline 4. \textup{\textbf{[point to where the blue curve meets the dashed line]}} But sharpness only reaches the threshold at step 24, after the gap has opened.\newline 5. \textup{\textbf{[point to the middle panel]}} AdamW sits at its threshold from the very first steps, so the threshold can't time anything.\newline 6. So H2 is not supported.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 10. The gap lives in high-variance directions (0:40)}
+\slidepic{10}
+\textbf{How to read G4.} (CCA, CKA and Procrustes are defined in the box under slide 4.) Bars show $D_{AB}$ divided by the seed floor at the final matched loss (1.924), so 1.0 (dotted line) means ``no more different than two seeds''. Left: block 3 (a middle layer); right: the final layer. Within each panel, bars go from GULP with tiny $\lambda$ through large $\lambda$, then the three baselines CCA, CKA, Procrustes. One colour per pair.
+
+\textbf{What to point at.}
+\begin{itemize}
+  \item Every bar is above 1: the result does not depend on the metric.
+  \item The bars grow steadily with $\lambda$. Small $\lambda$ treats all directions equally and barely sees a difference; large $\lambda$ focuses on the dominant directions and sees a big one. So the optimizers differ mainly in \emph{how they use the high-variance directions}, not in the low-variance tail.
+  \item CKA, which is dominated by the top directions, shows the biggest ratio (up to $5.7\times$ at the embeddings for SGD vs Lion). CCA, which treats all directions equally, shows the smallest ($1.07$--$1.37\times$).
+  \item Left vs right: the middle layer differs more than the final layer. At the final layer GULP is $1.17$--$1.36\times$ the floor, about what JS shows ($1.1$--$1.2\times$). Inside the network it is $1.5$--$2\times$. The models are more different inside than their outputs suggest.
+  \item The ordering is the same in every bar group: SGD vs Lion $\ge$ SGD vs AdamW $>$ AdamW vs Lion.
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} How big is the gap, and what kind of difference is it?\newline 2. Each bar is the distance divided by the floor, so one means no difference.\newline 3. \textup{\textbf{[sweep along the bars, left to right]}} Every bar is above one, for every metric, and the bars grow as lambda grows.\newline 4. That means the optimizers differ mainly in the dominant directions of the representation.\newline 5. \textup{\textbf{[point from the left panel to the right panel]}} The middle layer differs more than the final layer. At the output, the gap is about 1.2 to 1.4 times the floor, close to what JS shows. Inside, it's up to 2 times.\newline 6. So output metrics understate the difference.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 11. Verdict (0:30)}
+\slidepic{11}
+\textbf{What it shows.} One line per hypothesis with the evidence, and the takeaway.
+\begin{itemize}
+  \item H1 partly: AdamW and Lion share a path early; SGD does not; and nobody shares it late.
+  \item H2 no: SGD reaches $3.8/\eta$ after the gap opens.
+  \item H3 no: the gap is $1.23$--$1.30\times$ the floor in every frequency bucket (backup slide).
+  \item H4 no: all layers separate together; the peak is in the middle.
+\end{itemize}
+\say{1. \textup{\textbf{[click]}} To sum up.\newline 2. \textup{\textbf{[point down the table]}} H1 holds only partly. H2, H3 and H4 are not supported.\newline 3. \textup{\textbf{[point to the orange box]}} At equal loss, SGD with momentum, AdamW and Lion learn measurably different representations: mostly in the dominant directions, and most in the middle of the network.\newline 4. Looking only at the outputs hides most of this.}
+
+% ------------------------------------------------------------------
+\subsection*{Slide 12. Limitations and next steps (0:20)}
+\slidepic{12}
+\textbf{What it shows.} The main caveats and future work. Read the first bullet, then go straight to questions.
+\say{1. \textup{\textbf{[click]}} The main limitation is scale: one small model, one dataset, three seeds.\newline 2. Next, we'd test larger models and switching optimizers mid-training.\newline 3. Thank you. I'm happy to take questions.}
+
+% ------------------------------------------------------------------
+\subsection*{Backup slide. Gap by target-token frequency (H3)}
+\slidepic{13}
+\textbf{How to read G7.} (Token frequency is defined in the box under slide 5.) Token positions are grouped by how frequent their \emph{target} (next) token is in the training data: very common ($>10^{-2}$) down to rare ($<10^{-4}$, 432 positions). Bars are GULP ($\lambda=0.1$, final layer) divided by the floor, computed on that bucket only. The last group is all tokens, subsampled to 432 so the sample size matches the rarest bucket.
+
+\textbf{What to point at.} The bars are flat across buckets (SGD vs AdamW $1.23$--$1.30$). The rarest bucket is at $1.29$, the same as all tokens at equal $n$. If H3 were true, the right-hand buckets would be clearly taller.
+
+\newpage
+\part*{Part 2: Anticipated questions and answers}
+
+\subsection*{A. Motivation and framing}
+\begin{description}[leftmargin=1.5em,labelindent=0pt]
+\q{Why does it matter whether optimizers learn different functions if they reach the same loss?}
+\ans Loss only measures average next-token performance. Different functions with the same loss can generalize differently out of distribution, transfer differently to downstream tasks, and be differently interpretable. If optimizers change the representation, then interpretability findings, probing results or model merging may depend on the optimizer used, not only on the data and architecture.
+
+\q{What do you mean by ``function'' here?}
+\ans Two things. At the output: the map from context to next-token distribution, measured with JS. Inside: the map from context to hidden features at each layer, measured with GULP up to rotation. The second is a stricter notion, and it is where we see the bigger difference.
+
+\q{Isn't it obvious that they differ? Even different seeds differ.}
+\ans Yes, which is why every number is relative to the seed floor. The non-obvious claim is that changing the optimizer makes models \emph{more} different than changing the data order does, consistently, in every layer and every metric, at equal loss.
+
+\q{How does this relate to linear mode connectivity or implicit bias work?}
+\ans Mode connectivity asks whether two solutions are connected by a low-loss path in weight space. We ask a functional question instead: whether the representations and predictions are the same, which is invariant to permutations and rotations of hidden units. The implicit-bias literature predicts different optimizers prefer different solutions (for example, Adam versus SGD on simplicity or sharpness); our result is consistent with that and shows where in the network it appears.
+\end{description}
+
+\subsection*{B. Experimental design}
+\begin{description}[leftmargin=1.5em,labelindent=0pt]
+\q{Why compare at matched loss instead of matched step?}
+\ans AdamW reaches loss 5 in about a third of the steps SGD needs (around step 30 against 70). At matched step we would mostly be comparing a well-trained model to a barely-trained one, so the distance would mostly measure speed. Matched loss asks the cleaner question: given the same quality, are they the same?
+
+\q{How exactly do you match loss?}
+\ans We define a grid of loss levels from the start (8.2) to the last loss reached by every run (1.924). For each level and each run, we take the checkpoint whose held-out loss is nearest to that level, and we only use it if it is close enough. Dense early checkpoints (every step up to 32, then every few steps up to 512) make that possible; matched pairs are within 0.08 nats. In our first run, with sparse checkpoints, mismatches reached 0.37 nats, which confounded the early results, so we re-ran.
+
+\q{AdamW reaches a lower final loss. Isn't that unfair?}
+\ans The comparison stops at 1.924, the highest final loss, so all optimizers have reached it. AdamW is compared at an earlier checkpoint that has the same loss, not at its final checkpoint. Its extra progress is never part of the comparison.
+
+\q{Why these three optimizers?}
+\ans They represent three families of update rule: SGD with momentum uses one global learning rate for all weights; AdamW scales each weight's step by its own gradient history; Lion keeps only the sign of the momentum, so every weight moves by the same amount. SGD is the classical baseline with a clean stability theory, AdamW is the standard for transformers, and Lion is a recent, strongly normalized alternative. All three use momentum, so the difference between them is how the step is scaled. That also predicts an ordering, AdamW and Lion closer to each other than to SGD, which is what we see.
+
+\q{Why not plain SGD, Adafactor, Muon or Shampoo?}
+\ans Plain SGD trains transformers poorly at this budget, so it would not reach the same loss range. Adafactor is close to Adam in spirit. Second-order or orthogonalizing methods like Shampoo and Muon would be a fourth family and a good extension; we kept to three to afford three seeds each with full sharpness and representation analysis.
+
+\q{How were learning rates chosen? Could a bad LR explain the SGD result?}
+\ans A 1{,}000-step sweep per optimizer over a grid, picking the best held-out loss. AdamW: $10^{-2}$ beat $3\times10^{-3}$ and $3\times10^{-2}$, so it is an interior optimum. SGD 0.3 and Lion $10^{-3}$ were also the best of their grids. The SGD and Lion runs end at the same loss, so SGD is not undertrained. The LR could still matter for the representation; an LR ablation within one optimizer is a good next step.
+
+\q{Why no weight decay?}
+\ans To isolate the optimizer's update rule. Weight decay is a regularizer that changes the objective itself, and its effect is different in AdamW (decoupled) and SGD (coupled), so including it would mix two effects.
+
+\q{What changes between runs?}
+\ans Only the optimizer and the data-order seed. All 9 runs start from the same initialization. Within an optimizer, the three runs see the data in different orders, which gives the noise floor.
+
+\q{Why only three seeds?}
+\ans Compute: each run plus sharpness and representations took a substantial share of one GPU. Three seeds give three seed pairs per optimizer for the floor and nine cross pairs per optimizer pair. The seed spread is shown as shaded bands, and the gaps we report are well outside it at the end of training (G3 shows many standard deviations).
+
+\q{Why such a small model and TinyStories?}
+\ans To run 9 full trainings with 136 checkpoints each, Hessian eigenvalues at every checkpoint, and representations at 6 layers, on one GPU. TinyStories is designed so that small models learn real language structure. Whether the result scales is the main open question.
+
+\q{What hardware?}
+\ans One AMD Radeon RX 7900 with ROCm.
+\end{description}
+
+\subsection*{C. The metrics}
+\begin{description}[leftmargin=1.5em,labelindent=0pt]
+\q{Why GULP and not CKA, which everybody uses?}
+\ans CKA is not a metric (no triangle inequality) and it is dominated by the top few directions. GULP is a metric with a clear operational meaning (a bound on the gap between linear probes), and its $\lambda$ lets us sweep from CCA-like to CKA-like. We still report CKA, CCA and Procrustes as baselines, and they all agree on the ordering.
+
+\q{What is $\lambda$ intuitively?}
+\ans It is the ridge regularization of the probe. With small $\lambda$, the probe can use every direction, even ones with tiny variance, so all directions count equally. With large $\lambda$, the probe effectively only uses high-variance directions. A gap that grows with $\lambda$ means the difference is in the dominant directions.
+
+\q{Why $\lambda=0.1$ as the headline?}
+\ans After unit-trace normalization with $d=256$, the average eigenvalue is about 0.004, so $\lambda=0.1$ emphasizes the leading directions while still using several of them. It also has lower estimation error than small $\lambda$ at $n=4{,}096$. We show every $\lambda$ in G4, so the conclusion does not depend on this choice.
+
+\q{Is GULP the exact difference in probe predictions?}
+\ans No, it is an upper bound, uniform over all unit-norm regression targets. The derivation swaps a supremum and an expectation, so the bound is not always attained. We tested our implementation against the paper: invariances, triangle inequality, and the bound on ridge-prediction gaps all hold.
+
+\q{Is $n=4{,}096$ enough for $d=256$?}
+\ans For moderate and large $\lambda$, yes: $n/d=16$. The plug-in error grows like $1/(\lambda^3\sqrt n)$, so the smallest $\lambda$ and CCA are noisier, which is one reason we headline $\lambda=0.1$. The noise also affects the floor in the same way, so the ratio stays fair.
+
+\q{The 4{,}096 positions come from 64 sequences. Aren't they correlated?}
+\ans Yes, the effective sample size is smaller than 4{,}096. But the floor is computed on exactly the same positions, so any extra noise inflates both the floor and the cross-optimizer distance. Our claims are all relative to the floor.
+
+\q{Why compare residual streams, not attention or MLP outputs?}
+\ans The residual stream is what each block passes on and what the unembedding reads, so it is the natural place to compare the computation. Attention and MLP outputs would be a good next step to explain the middle-block result.
+
+\q{Why JS divergence and not KL?}
+\ans JS is symmetric and bounded, so it treats the two models the same way and does not blow up when one model gives near-zero probability to a token.
+
+\q{How is the onset defined?}
+\ans The first matched loss where $D_{AB}$ exceeds both the floor mean plus 2 standard deviations and $1.1\times$ the floor mean, for 2 grid points in a row. The ``lasting'' onset is the point after which it never comes back below that.
+\end{description}
+
+\subsection*{D. Results}
+\begin{description}[leftmargin=1.5em,labelindent=0pt]
+\q{How big is the effect really? $1.3\times$ the floor does not sound like much.}
+\ans It is consistent and many standard deviations above the floor (dark red in G3), in every layer and every metric. The size depends on what you weight: about $1.2$--$1.4\times$ at the output and $1.5$--$2\times$ in the middle blocks for GULP, up to $5.7\times$ for CKA. So the outputs are close, but the internal organization is clearly different.
+
+\q{Why is SGD the most different?}
+\ans We can only speculate. Adam and Lion both normalize the update per coordinate (Lion with a sign, Adam with the second moment), which equalizes how fast each parameter moves. SGD moves parameters in proportion to their raw gradients, so directions with large gradients dominate early. That shared normalization is a plausible reason the two adaptive methods end up closer. The fact that SGD separates in the first 10--15 steps points to early dynamics, not the late phase.
+
+\q{Why do representations differ more than predictions?}
+\ans The final layer is followed by a linear unembedding and a softmax trained to fit the same targets, so outputs are pulled toward the data, while intermediate features are free to organize differently as long as the later layers compensate. Our numbers fit that: the final-layer GULP gap ($1.17$--$1.36\times$) matches JS ($1.1$--$1.2\times$), and the middle blocks are larger.
+
+\q{Why does the gap peak in the middle blocks?}
+\ans The embeddings are constrained by token identity and the final layer by the output targets; the middle blocks have the most freedom in how to compute intermediate features. That is a hypothesis, not something we tested directly.
+
+\q{The SGD gap peaks early and shrinks. Why?}
+\ans After the early phase, SGD sits on its edge-of-stability threshold and its loss curve converges toward Lion's (they overlap from step 100 on). The early separation partly reflects the very different early dynamics; later the representations partly re-converge, but never back to the floor below loss 2.8.
+
+\q{Why does the floor rise late in training?}
+\ans As models learn more detailed structure, there are more ways for two runs to differ, even with the same optimizer. Early on, all models predict roughly the unigram distribution and are nearly identical. That is why we always normalize by the floor.
+
+\q{What does the AdamW vs Lion result tell us?}
+\ans They follow the same path early (at the floor until loss 7.4), so for them H1 holds early. Later they separate too, but they remain the closest pair in every layer and metric. JS cannot separate them at the end, but GULP can, which is an example of the representation view seeing more than the output view.
+\end{description}
+
+\subsection*{E. Sharpness and edge of stability}
+\begin{description}[leftmargin=1.5em,labelindent=0pt]
+\q{Where does $3.8/\eta$ come from?}
+\ans For heavy-ball momentum with coefficient $\beta$ on a quadratic, the update is stable only if the Hessian eigenvalue is below $(2+2\beta)/\eta$. With $\beta=0.9$ that is $3.8/\eta$. Our original plan used $2/\eta$, which is the threshold for plain gradient descent; we corrected it.
+
+\q{And $38/\eta$ for Adam?}
+\ans For Adam, the relevant quantity is the preconditioned Hessian $P^{-1}H$, and the threshold is $(2+2\beta_1)/((1-\beta_1)\eta)$ (Cohen et al., adaptive edge of stability). With $\beta_1=0.9$ that is $38/\eta$.
+
+\q{How did you compute sharpness?}
+\ans The largest eigenvalue of the Hessian on a fixed batch of 16 training sequences, using Hessian-vector products with power iteration, falling back to Lanczos when the largest-magnitude eigenvalue is negative. For AdamW we also compute it for the preconditioned Hessian using the optimizer's second-moment estimate. It is done at every checkpoint for all 9 runs.
+
+\q{Why is there no threshold for Lion?}
+\ans Lion takes the sign of the momentum, so its step size does not scale with the gradient, and the classical quadratic stability analysis does not apply.
+
+\q{Could the threshold still matter, just with a delay?}
+\ans Possibly, but the evidence goes the other way: the SGD gap is largest at step 17, before the threshold, and shrinks once SGD reaches the threshold. AdamW is at its threshold from the start, so it cannot mark a specific time. The lasting gap at loss 2.8 happens long after both reached their thresholds.
+\end{description}
+
+\subsection*{F. Robustness and limitations}
+\begin{description}[leftmargin=1.5em,labelindent=0pt]
+\q{Did you replicate the result?}
+\ans Yes. Our first GPU run used sparse checkpoints; it agrees with the second run on everything after loss 3. The second run fixed the early-phase loss matching. Both show SGD as most different and AdamW--Lion as closest.
+
+\q{Would this hold for large language models?}
+\ans We do not know; this is the main limitation. The method scales (it only needs representations on a fixed token set), so it is a natural next experiment.
+
+\q{Could the difference be due to the LR schedule rather than the optimizer?}
+\ans All optimizers use the same cosine schedule with the same warmup; only the peak LR differs, tuned per optimizer. A within-optimizer LR ablation would separate the LR effect from the update rule.
+
+\q{Does the representation difference matter for anything downstream?}
+\ans We did not test it. Natural tests are linear probes for specific features, and transfer or fine-tuning from each optimizer's checkpoint. GULP says ridge probes \emph{can} behave differently by up to the measured amount; whether they do on meaningful tasks is open.
+
+\q{What would you do with more time?}
+\ans Three things: switch optimizers mid-training to see whether the representation follows the new optimizer; scale up model size; and look at attention and MLP outputs to explain why the middle blocks differ most.
+
+\q{What was hardest?}
+\ans Getting fair early comparisons: AdamW moves so fast that sparse checkpoints gave loss mismatches up to 0.37 nats, which created fake early gaps. Dense early checkpoints and nearest-loss matching fixed it. Also, computing Hessian eigenvalues reliably for every checkpoint.
+\end{description}
+
+\subsection*{G. If you get a question you can't answer}
+Say what you do know and what would answer it: \emph{``We didn't test that directly. What we can say is \ldots, and the experiment that would answer it is \ldots''} That is a strong answer in a research Q\&A.
+
+\end{document}

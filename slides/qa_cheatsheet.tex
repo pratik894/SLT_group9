@@ -1,0 +1,44 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1.4cm,top=1.2cm,bottom=1.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\definecolor{acc}{HTML}{1F4E79}
+\newcommand{\Q}[2]{\item \textbf{#1}\newline #2}
+\begin{document}
+{\Large\bfseries\color{acc} Q\&A cheat sheet}\hfill {\small Project 46 \textperiodcentered{} When Do Optimizers Learn Different Functions? \textperiodcentered{} Dec 2}
+\vspace{4pt}
+
+\begin{tcolorbox}[colback=acc!5,colframe=acc,boxrule=0.6pt,arc=2pt,title={\bfseries Five core facts},left=4pt,right=4pt,top=2pt,bottom=2pt]
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt,topsep=1pt]
+  \item We compare models at \textbf{equal held-out loss}, not equal step (grid from 8.2 down to 1.924; matched pairs within 0.08 nats).
+  \item Every difference is measured against a \textbf{seed noise floor}: two runs of the same optimizer with different data order.
+  \item \textbf{SGD+momentum differs most}; \textbf{AdamW and Lion are closest}, in every layer and every metric.
+  \item \textbf{Representations differ more than predictions}: JS $1.1$--$1.2\times$ floor; GULP $1.17$--$1.36\times$ at the final layer, $1.5$--$2\times$ in the middle blocks.
+  \item The SGD+momentum stability threshold is $(2+2\beta)/\eta = \mathbf{3.8/\eta}$ for $\beta=0.9$ (Adam, preconditioned: $38/\eta$).
+\end{enumerate}
+\end{tcolorbox}
+
+\vspace{2pt}
+{\large\bfseries\color{acc} Top 10 questions}
+\begin{enumerate}[leftmargin=1.6em,itemsep=4pt,topsep=3pt]
+\Q{Why these three optimizers?}{One per family: a single global learning rate (SGD+momentum), adaptive per-weight scaling (AdamW), sign-only updates (Lion). All use momentum, so we test how the step is scaled. It predicts AdamW and Lion end up closest, which is what we see.}
+\Q{Why matched loss and not matched step?}{AdamW reaches loss 5 in about a third of the steps SGD needs. Matched step would mostly measure speed; matched loss compares models of equal quality. AdamW's lower final loss (1.77) never enters: we stop at 1.924.}
+\Q{Why GULP and not CKA?}{GULP is a true metric with a clear meaning (a bound on how differently any ridge probe could predict), ignores rotations, and $\lambda$ sweeps from CCA-like to CKA-like. CKA, CCA and Procrustes are reported too and agree on the ordering.}
+\Q{What is $\lambda$?}{The ridge penalty of the probe. Small $\lambda$: all directions count equally. Large $\lambda$: only dominant directions count. The gap grows with $\lambda$, so the optimizers differ in the dominant directions. Headline $\lambda=0.1$.}
+\Q{Why does SGD differ most?}{Our reading, not tested: AdamW and Lion both normalize the step per weight; SGD moves weights in proportion to raw gradients. SGD separates in its first 10--15 steps, so it is driven by early dynamics.}
+\Q{Why did H2 (edge of stability) fail?}{SGD's gap opens at steps 8--17 but sharpness hits $3.8/\eta$ only at step 24, and the gap then shrinks. AdamW is at $38/\eta$ from the first steps, so it cannot time anything. Lion has no classical threshold.}
+\Q{Why did H3 (rare tokens) fail?}{SGD vs AdamW is $1.23$--$1.30\times$ the floor in every frequency bucket; the rarest bucket (432 tokens) is $1.29\times$, same as all tokens at equal $n$.}
+\Q{Is the sample big enough? Only 3 seeds?}{$n=4{,}096$ positions, $d=256$ ($n/d=16$); positions come from 64 sequences, but the floor uses the same positions, so the ratio is fair. 3 seeds give 3 floor pairs and 9 cross pairs; final gaps are many floor-sd above. A first run agreed on everything after loss 3.}
+\Q{What are the limitations?}{One small model (4.26M params), one dataset (TinyStories), 3 seeds; GULP is an upper bound, not an exact task gap; no weight decay, single LR per optimizer.}
+\Q{What would you do next?}{Switch optimizers mid-training, scale up the model, test downstream probes, and look at attention/MLP outputs to explain why the middle blocks differ most.}
+\end{enumerate}
+
+\vspace{2pt}
+\begin{tcolorbox}[colback=black!4,colframe=black!40,boxrule=0.4pt,arc=2pt,left=4pt,right=4pt,top=2pt,bottom=2pt]
+\textbf{If you don't know:} ``We didn't test that directly. What we can say is \ldots, and the experiment that would answer it is \ldots''
+\end{tcolorbox}
+\end{document}

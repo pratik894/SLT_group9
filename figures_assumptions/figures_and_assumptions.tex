@@ -1,0 +1,259 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=*}
+\graphicspath{{figures/}}
+
+\newcommand{\JS}{\mathrm{JS}}
+\newcommand{\DAB}{D_{AB}}
+\newcommand{\DAAp}{D_{AA'}}
+
+\begin{document}
+
+\noindent{\large\textbf{Project 46: When Do Optimizers Learn Different Functions?}}\\[2pt]
+\noindent{\large Figures and Assumptions}\\[4pt]
+\noindent Anthony Wang \& Pratik Bhandari \hfill Group 09 \hfill 9.520/6.7910, Fall 2026 \hfill November 12, 2026
+\vspace{4pt}\hrule\vspace{8pt}
+
+\noindent This note collects every figure produced so far (weeks 1--3 of the plan) and lists every assumption
+behind them. Section~\ref{sec:assumptions} states the assumptions; Section~\ref{sec:figures} shows the figures with
+captions and the main reading of each. All numbers come from real runs at the reduced, CPU-only scale described
+in Assumption~A1.
+
+\section{Assumptions}\label{sec:assumptions}
+
+\subsection*{A. Data, model and compute}
+\begin{enumerate}[label=\textbf{A\arabic*.}]
+\item \textbf{Dataset substitution.} The plan uses TinyStories with a 4k BPE tokenizer. TinyStories (hosted on
+  Hugging Face) was unreachable from our compute environment, so all results use \emph{Tiny Shakespeare}
+  with a 2{,}048-token byte-level BPE tokenizer trained on it: 352k training tokens and 37k validation tokens.
+  We assume the qualitative questions (shared path, stability-timed onsets) are meaningful at this scale; the
+  full TinyStories configuration is scripted (\texttt{run\_gpu\_full.sh}) but has not been run.
+\item \textbf{Model scaled down.} A nanoGPT-style decoder with 4 layers, 4 heads, $d{=}128$, context 128, tied
+  input/output embeddings, no dropout: 1{,}066{,}112 parameters (plan: $d{=}256$, context 256,
+  ${\approx}4$M). Attention is implemented explicitly (no fused kernel) so that double backward works for
+  Hessian--vector products.
+\item \textbf{Compute.} All runs are CPU-only (4 cores, one thread per run). This is why batch size, steps and
+  model size are reduced; the experimental design is otherwise unchanged.
+\end{enumerate}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & Plan & Runs reported here \\
+\midrule
+Data & TinyStories, 4k BPE & Tiny Shakespeare, 2k byte-level BPE \\
+Model & 4L, 4H, $d{=}256$, ctx 256 (${\approx}4$M) & 4L, 4H, $d{=}128$, ctx 128 (1.07M, tied embeddings) \\
+Batch, steps & $64{\times}256$ tokens, 5k steps, 200 warmup & $16{\times}128$ tokens, 1.5k steps, 60 warmup (same 4\%) \\
+Checkpoints & ${\sim}60$ log-spaced & 36: $2/3$ log-spaced, $1/3$ linear \\
+Probe set $Q$ & 2{,}000 positions & 2{,}048 positions (16 val sequences $\times$ 128) \\
+Sharpness & power iteration on HVPs & power iteration $+$ Lanczos fallback \\
+SGD threshold & $2/\eta$ & $(2+2\beta)/\eta = 3.8/\eta$ (see C2) \\
+\bottomrule
+\end{tabular}
+\caption{Planned versus actual configuration.}
+\end{table}
+
+\subsection*{B. Training and hyperparameters}
+\begin{enumerate}[label=\textbf{B\arabic*.}]
+\item \textbf{Optimizers.} SGD with heavy-ball momentum $\beta{=}0.9$ (not Nesterov); AdamW with
+  $\beta{=}(0.9, 0.95)$, $\epsilon{=}10^{-8}$; Lion with $\beta{=}(0.9, 0.99)$.
+\item \textbf{Shared settings.} Weight decay 0 for all optimizers (so differences are not due to regularization),
+  gradient-norm clipping at 1.0, no dropout. Learning-rate schedule: linear warmup for 60 steps, then cosine decay
+  to 10\% of the peak LR at step 1{,}500.
+\item \textbf{LR sweep.} Each optimizer was swept for 600 steps (30 warmup), and the peak LR with the lowest
+  held-out loss was chosen (Table~\ref{tab:sweep}). Each choice is an interior minimum of its grid, except that SGD
+  0.1 and 0.3 are nearly tied. We assume one LR per optimizer, tuned at 600 steps, is representative at 1{,}500
+  steps; we did not re-tune for the longer run or sweep momentum/$\beta$ values.
+  \textbf{Chosen peak LRs:} SGD $0.3$, AdamW $3\cdot10^{-3}$, Lion $10^{-3}$.
+\item \textbf{Seeds and initialization.} All 9 main runs (3 optimizers $\times$ data-order seeds 0, 1, 2) start
+  from the \emph{same} initialization (init seed 0). The batch at step $t$ is a pure function of (data seed, $t$),
+  so runs with the same data seed see identical batches regardless of optimizer. The only sources of difference
+  are therefore the optimizer (same seed) or the data order (same optimizer, different seed).
+\item \textbf{Determinism check.} Rerunning AdamW with the same seed gives $D_{AA} = 5\cdot10^{-19}$ nats after
+  200 steps (bit-for-bit deterministic); changing only the data order gives $\DAAp = 0.025$ nats at loss 5.0.
+\item \textbf{Checkpoints.} 36 checkpoints per run (steps 0, 1, 2, 3, 5, 7, 9, 13, 18, 24, 32, 44, 59, 80, 107,
+  \dots, 1500), each storing model and optimizer state. All metrics are computed post hoc on these.
+\end{enumerate}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}llllll@{}}
+\toprule
+SGD+mom. LR & 0.1 & \textbf{0.3} & 1 & 3 & \\
+held-out loss & 4.73 & \textbf{4.70} & 5.26 & 6.21 & \\
+\midrule
+AdamW LR & $3\cdot10^{-4}$ & $10^{-3}$ & $\mathbf{3\cdot10^{-3}}$ & $10^{-2}$ & \\
+held-out loss & 4.99 & 4.61 & \textbf{4.40} & 4.89 & \\
+\midrule
+Lion LR & $3\cdot10^{-5}$ & $10^{-4}$ & $3\cdot10^{-4}$ & $\mathbf{10^{-3}}$ & $3\cdot10^{-3}$ \\
+held-out loss & 6.33 & 5.43 & 4.88 & \textbf{4.75} & 5.74 \\
+\bottomrule
+\end{tabular}
+\caption{LR sweep: held-out loss after 600 steps. Chosen values in bold.}\label{tab:sweep}
+\end{table}
+
+\subsection*{C. Metrics and decision rules}
+\begin{enumerate}[label=\textbf{C\arabic*.}]
+\item \textbf{Functional distance.} Two models $A$, $B$ are compared on the fixed probe set $Q$ (2{,}048 validation
+  positions) by the mean Jensen--Shannon divergence of their next-token distributions (natural log, so in nats,
+  maximum $\ln 2$):
+  \[
+  D(A,B) = \frac{1}{|Q|}\sum_{c\in Q}\JS\big(p_A(\cdot\mid c)\,\|\,p_B(\cdot\mid c)\big),
+  \]
+  and by top-1 agreement (fraction of positions where the argmax tokens match). Log-probabilities are stored in
+  float16; we assume this rounding is negligible.
+\item \textbf{Matched loss.} The main comparison is at matched held-out loss, not matched step, so that an optimizer
+  that is merely faster is not counted as learning a different function. Held-out loss is measured on 8{,}192
+  validation tokens per checkpoint. A 40-point loss grid spans the range shared by all runs,
+  $\ell\in[4.23, 7.60]$. For each grid level $\ell$ and each run we take the \emph{first checkpoint whose loss
+  reaches $\ell$}; we assume the nearest checkpoint is close enough (no interpolation between checkpoints).
+\item \textbf{Optimizer gap $\DAB(\ell)$.} Computed between optimizers $A$ and $B$ trained on the same data seed,
+  then averaged over the 3 seeds.
+\item \textbf{Noise floor $\DAAp(\ell)$.} For each optimizer, the divergence between runs with different data
+  seeds (3 seed pairs), pooled over both optimizers of a pair (6 curves). It measures how different two runs are
+  from data order alone.
+\item \textbf{Band rule and onsets.} A pair is \emph{outside the band} when
+  $\DAB > \text{mean} + 2\,\text{sd} + 0.005$ nats of the pooled floor, for 2 consecutive grid points. The 0.005-nat
+  tolerance keeps differences of ${\sim}10^{-3}$ near initialization, where the floor is ${\approx}0$, from
+  counting. The \emph{first} onset is the first exit; the \emph{lasting} onset is the point after which $\DAB$ never
+  returns to the band. These thresholds ($2$ sd, $0.005$, 2 points) are our choices, not derived quantities.
+\item \textbf{Prediction-space embedding.} For F6 each checkpoint is represented by $\sqrt{p(\cdot\mid c)}$ on 128
+  probe positions, so Euclidean distance equals (scaled) Hellinger distance, and all checkpoints of all runs are
+  projected with one PCA.
+\end{enumerate}
+
+\subsection*{D. Sharpness and stability thresholds}
+\begin{enumerate}[label=\textbf{D\arabic*.}]
+\item \textbf{Sharpness.} $\lambda_{\max}(H)$ of the training-loss Hessian, computed on one fixed
+  $16{\times}128$-token training batch (the same for every checkpoint) with 40 power iterations on Hessian--vector
+  products. If the dominant eigenvalue found is negative, we fall back to Lanczos (\texttt{scipy eigsh}, largest
+  algebraic). We assume one batch is representative of full-batch curvature.
+\item \textbf{SGD threshold: $3.8/\eta$, not $2/\eta$.} The plan used $2/\eta$, which is the stability limit for
+  plain gradient descent. For heavy-ball momentum $\beta$ the limit on a quadratic is $(2+2\beta)/\eta$, which for
+  $\beta{=}0.9$ gives $3.8/\eta$. We use $3.8/\eta$ and plot $2/\eta$ only for reference.
+\item \textbf{AdamW threshold.} We use preconditioned sharpness $\lambda_{\max}(P^{-1/2} H P^{-1/2})$ with
+  $P = \mathrm{diag}(\sqrt{\hat v}+\epsilon)$, against $38/\eta$, following Cohen et al.\ (2022). This value depends
+  only on $\beta_1{=}0.9$, so it is unchanged by our scale-down. AdamW's step-1 value is ignored because $\hat v$ is
+  still near zero there.
+\item \textbf{Lion.} Lion has no standard stability threshold; we report raw $\lambda_{\max}(H)$ only.
+\item \textbf{Scheduled LR.} Thresholds use the scheduled $\eta_t$ at each checkpoint (including warmup), not the
+  peak LR.
+\end{enumerate}
+
+\subsection*{E. Scope and interpretation}
+\begin{enumerate}[label=\textbf{E\arabic*.}]
+\item Three seeds per optimizer; noise bands are mean $\pm$ 2 sd over these, so they are coarse.
+\item Onset timing is limited by checkpoint spacing (e.g.\ steps 5, 7, 9, 13, 18 early on).
+\item Onset steps are reported as medians over seeds.
+\item Results are for one model size, one dataset and one LR per optimizer; we do not claim they transfer to the
+  full TinyStories scale until \texttt{run\_gpu\_full.sh} is run.
+\item Week-4 and week-5 items (switching experiment F4, token-frequency analysis F5/H3, ablations) are not done,
+  so there are no F4 or F5 figures yet.
+\end{enumerate}
+
+\section{Figures}\label{sec:figures}
+Colors are shared across figures. Unless stated, curves are means over the 3 data-order seeds and shaded bands
+are mean $\pm$ 2 sd.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.40\linewidth]{F0b_lr_sweep.png}\hspace{0.03\linewidth}
+\includegraphics[width=0.48\linewidth]{F0_loss_curves.png}
+\caption{\textbf{(a) F0b, LR sweep:} held-out loss after 600 steps for each optimizer and peak LR (values in
+Table~\ref{tab:sweep}). \textbf{(b) F0, loss curves:} held-out loss of the 9 main runs. Final loss at step 1{,}500
+(mean of 3 seeds): AdamW 3.86, SGD 4.09, Lion 4.21.}
+\label{fig:f0}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\linewidth]{F1_js_vs_step.png}
+\caption{\textbf{F1, JS divergence at matched step.} $\DAB$ for each optimizer pair (solid) and the noise floor
+$\DAAp$ of each optimizer (dashed), against training step. At a fixed step the optimizers sit at different losses,
+so late in training AdamW vs Lion looks like the largest gap; this is why matched loss (F2) is the headline
+comparison.}
+\label{fig:f1}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\linewidth]{F1b_top1_vs_step.png}
+\caption{\textbf{F1b, top-1 agreement at matched step.} Same layout as F1, using top-1 agreement instead of JS.
+The very early dips (steps 3--13) occur while all models predict nearly the same few tokens, so a small change
+flips the argmax at many positions. Shaded bands are mean $\pm$ 2 sd over 3 seeds and can extend past $[0,1]$.}
+\label{fig:f1b}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\linewidth]{F2_js_vs_matched_loss.png}
+\caption{\textbf{F2, JS divergence at matched loss (main result).} $\DAB(\ell)$ with the pooled noise bands
+$\DAAp$; training goes from left (high loss) to right. Vertical lines mark the first ($\cdot\cdot$) and lasting
+($-\cdot$) onsets. AdamW and Lion stay in the band down to $\ell\approx6.4$; SGD takes a brief detour
+(peak $D\approx0.13$ at $\ell\approx6.6$) and rejoins by $\ell\approx6.0$. Late in training every pair is only
+${\approx}0.02$ nats above a floor of ${\approx}0.07$ nats.}
+\label{fig:f2}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Pair & First exit from band & Lasting separation \\
+\midrule
+SGD vs AdamW & $\ell^*{=}7.17$ (SGD step 7, AdamW step 13) & none in the shared range \\
+SGD vs Lion & $\ell^*{=}7.17$ (SGD step 7, Lion step 18) & $\ell{=}4.84$ (SGD step 346, Lion step 461) \\
+AdamW vs Lion & $\ell^*{=}6.39$ (AdamW step 24, Lion step 44) & $\ell{=}4.49$ (AdamW step 461, Lion step 807) \\
+\bottomrule
+\end{tabular}
+\caption{Onsets read from F2 (rule C5). Steps are medians over seeds.}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\linewidth]{F2b_top1_vs_matched_loss.png}
+\caption{\textbf{F2b, top-1 agreement at matched loss.} Same comparison as F2 with top-1 agreement. Late in
+training, two seeds of the same optimizer agree on only 57--64\% of positions, so data order alone already
+changes many predictions.}
+\label{fig:f2b}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{F3_sharpness.png}
+\caption{\textbf{F3, sharpness against stability thresholds.} Median of 3 seeds, shaded min--max. SGD:
+$\lambda_{\max}(H)$ against $3.8/\eta_t$ ($2/\eta_t$ dotted for reference). AdamW: preconditioned sharpness against
+$38/\eta_t$. Lion: raw $\lambda_{\max}(H)$. Vertical lines mark the first ($\cdot\cdot$) and lasting ($-\cdot$) onset
+steps from F2. SGD seed 0 crosses $3.8/\eta$ at step 18, at its loss spike; AdamW reaches $38/\eta$ at step 18; Lion
+spikes ${\sim}30\times$ when warmup ends (step 59). The lasting separations (steps 346--807) happen when no
+optimizer is at its threshold.}
+\label{fig:f3}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.6\linewidth]{F6_prediction_space_pca.png}
+\caption{\textbf{F6, prediction-space PCA.} All checkpoints of all 9 runs, embedded as $\sqrt{p(\cdot\mid c)}$ on
+128 probe positions (C6). All trajectories trace the same arc, with endpoints ordered by final loss (Lion, SGD,
+AdamW): the ``same path, different speed'' picture of H1. SGD's early detour appears as a kink.}
+\label{fig:f6}
+\end{figure}
+
+\section*{Summary of findings so far}
+\begin{itemize}
+\item \textbf{H1 (same path, different speeds): largely supported.} At matched loss the optimizers stay close to
+  the seed-noise band; the optimizer adds ${\approx}0.02$ nats over a ${\approx}0.07$-nat floor late in training.
+\item \textbf{H2 (divergence timed by stability threshold): mixed.} The early, transient divergences coincide with
+  warmup-phase threshold crossings; the late, lasting separations do not.
+\item \textbf{H3 (gap on rare tokens): not yet tested} (week 4).
+\end{itemize}
+
+\paragraph{AI-use disclosure.} Generative AI was used to help implement the pipeline, run the experiments and
+draft this document. All content was checked by the authors.
+
+\begin{thebibliography}{9}\small
+\bibitem{cohen} J.\,M. Cohen et al. Adaptive gradient methods at the edge of stability. arXiv:2207.14484, 2022.
+\bibitem{lion} X. Chen et al. Symbolic discovery of optimization algorithms. NeurIPS, 2023.
+\bibitem{jastrzebski} S. Jastrz\k{e}bski et al. The break-even point on optimization trajectories of deep neural networks. ICLR, 2020.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,14 @@
+{'sgd': [0, 1, 2], 'adamw': [0, 1, 2], 'lion': [0, 1, 2]} device cuda
+floor sgd done (144s)
+floor adamw done (300s)
+floor lion done (455s)
+~/project46/p46/compare_reps.py:189: RuntimeWarning: Mean of empty slice
+  d_ab = np.nanmean(np.stack([c["D"] for c in ml]), 0)  # [G, L, M]
+~/project46/.venv/lib64/python3.15/site-packages/numpy/lib/_nanfunctions_impl.py:1998: RuntimeWarning: Degrees of freedom <= 0 for slice.
+  var = nanvar(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+pair sgd-adamw done (617s)
+pair sgd-lion done (778s)
+pair adamw-lion done (942s)
+buckets done (961s)
+embedding done (984s)
+wrote figures_v2/gulp_analysis.json

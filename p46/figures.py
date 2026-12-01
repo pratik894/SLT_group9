@@ -129,7 +129,7 @@ def fig_f3(runs, res, out, momentum=0.9, beta1=0.9):
         ax.set_title(NAME[o])
         ax.legend(fontsize=6.5)
     n_seeds = len(next(iter(runs.values())))
-    axes[0].set_ylabel("sharpness (fixed train batch)")
+    axes[0].set_ylabel("sharpness (fixed batch of 16 training sequences)")
     fig.suptitle(f"F3. Sharpness vs stability thresholds (median of {n_seeds} seeds, shaded min-max); onset steps marked")
     fig.tight_layout()
     fig.savefig(out, dpi=150)
