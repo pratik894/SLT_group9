@@ -83,11 +83,28 @@ def evaluate(model, x, y):
     return logp, F.nll_loss(logp, y).item(), (logp.argmax(1) == y).float().mean().item()
 
 
-def train(model, opt_name, lr, data, seed, step, targets):
+def warmed_up(lr, step, warmup=WARMUP):
+    """The LR at a global step: linear warmup over `warmup` steps, then constant."""
+    return lr * min(1.0, (step + 1) / warmup)
+
+
+def train_step(model, opt, lr, data, seed, step):
+    """One step of `opt` at learning rate `lr` on the batch of (seed, step)."""
+    x, y = data["train"]
+    for group in opt.param_groups:
+        group["lr"] = lr
+    idx = batch_indices(seed, step, len(x)).to(x.device)
+    loss = F.cross_entropy(model(x[idx]), y[idx])
+    opt.zero_grad(set_to_none=True)
+    loss.backward()
+    nn.utils.clip_grad_norm_(model.parameters(), CLIP)
+    opt.step()
+
+
+def train(model, opt_name, lr, data, seed, step, targets, warmup=WARMUP):
     """Train `model` in place from global step `step` with a fresh optimizer, until the train
     loss has reached every level in `targets` (decreasing) or MAX_STEPS have passed.
     Returns [(step, weights)] at the first time each level was reached."""
-    x, y = data["train"]
     opt = make_optimizer(opt_name, model.parameters(), lr, wd=0.0)
     reached = []
     for step in range(step, step + MAX_STEPS):
@@ -97,14 +114,7 @@ def train(model, opt_name, lr, data, seed, step, targets):
                 reached.append((step, copy.deepcopy(model.state_dict())))
             if len(reached) == len(targets):
                 break
-        for group in opt.param_groups:
-            group["lr"] = lr * min(1.0, (step + 1) / WARMUP)
-        idx = batch_indices(seed, step, len(x)).to(x.device)
-        loss = F.cross_entropy(model(x[idx]), y[idx])
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), CLIP)
-        opt.step()
+        train_step(model, opt, warmed_up(lr, step, warmup), data, seed, step)
     return reached
 
 

@@ -28,12 +28,12 @@ rare-token (H3) and later-layers-first (H4) hypotheses are not supported.
 | `run_gpu_full.sh` | The plan's original full JS configuration |
 | `run_gpu_gulp.sh` | The full TinyStories experiment on a GPU, JS and GULP sides together (`SMOKE=1` runs a 3-minute CPU check) |
 | `launch.sh`, `status.sh` | Start `run_gpu_gulp.sh` in the background on a server so it survives logout (log in `run.log`), and check on it |
-| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json` and the CNN switching figure F4c |
+| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json`, the CNN switching figure F4c and the basin figures F7 to F12 |
 | `figures_gulp_smoke/` | G1-G7 from the CPU smoke test of the GULP pipeline |
 | `results_gpu_run1/figures_full/` | First full GPU run (sparse early checkpoints, so early matched-loss points are confounded) |
 | `results_gpu_v2/figures_v2/` | **Final GPU run**: all F and G figures, `analysis.json`, `gulp_analysis.json`, `gulp_summary.json`, per-run logs |
 | `results_gpu_v2/logs/` | Stage logs of the final run |
-| `results/` | CPU-scale per-run `eval.json` / `log.json` / `args.json`, LR sweep, sanity checks, CNN switching results |
+| `results/` | CPU-scale per-run `eval.json` / `log.json` / `args.json`, LR sweep, sanity checks, CNN switching and basin results |
 | `checkpoint.tex/.pdf` | Oct 30 checkpoint report |
 | `figures_assumptions/` | Figures and assumptions write-up (Nov 12) |
 | `slides/` | Final presentation (Beamer), presenter guide, talk script and Q&A cheat sheet, with their figures |
@@ -55,6 +55,7 @@ scripts to regenerate them.
 - `figures_gulp.py`: figures G1-G7 and `gulp_summary.json`
 - `pick_lr.py`: best LR per optimizer from a sweep folder
 - `cnn_switch.py`, `cnn_switch_fig.py`: optimizer-switching experiment on a small CIFAR-10 CNN and its figure F4c
+- `basin.py`, `basin_fig.py`: when training commits to a basin: LR regimes, warmup, optimizer pulses and kicks on a small CNN, MLP, vision transformer and ResNet (figures F7 to F12)
 
 ## Setup
 `uv sync` (add `--extra tinystories` for TinyStories), then run all modules from the repo root,
@@ -99,6 +100,66 @@ About 30 minutes on one GPU, under 2 GB of VRAM:
     uv run python -m p46.cnn_switch --sweep   # LR sweep -> results/cnn_switch/lr_sweep.txt
     uv run python -m p46.cnn_switch           # 5 seeds x 4 start x 4 finish optimizers x 4 switch losses
     uv run python -m p46.cnn_switch_fig       # figures/F4c_cnn_switch.png, figures/cnn_switch_summary.json
+
+## When does training commit to a basin?
+Follow-ups to the switching experiment, on a CNN, an MLP, a tiny vision transformer and a small
+ResNet (`p46/basin.py`; CIFAR-10, one shared initialization per architecture, every run stopped
+at the same train loss, LR constant after a 160-step warmup). Two destinations count as the same
+basin when the loss has no barrier on the straight line between their weights.
+
+| Experiment | Question | Figure |
+| --- | --- | --- |
+| `lr` | Every optimizer over a grid of LRs, three data orders each: what decides the basin, the optimizer, its LR or the data order? | F7, F10 |
+| `warmup` | Does a longer LR warmup take the decision away from the data order? | F11 |
+| `pulse` | SGD all the way except for 25, 100 or 400 steps of another optimizer: until when does a temporary switch change the basin? | F8, F8b, F10 |
+| `kick` | Is a late pulse harmless because it moves the weights less, or because the same move matters less? | F9 |
+| `radius` | How large a kick does the basin tolerate at each step? | F12 |
+
+Results (details and all numbers in `figures/basin_summary.json`):
+
+- **The data order picks the basin once the LR is large enough (F7).** At low LR, runs of one
+  optimizer that differ only in data order end in the same basin; the barrier between them grows
+  with the LR. For SGD, Adam and Muon on the CNN, MLP and ViT it leaves zero within a factor of
+  about two of the LR at which the optimizer trains fastest; for Lion, and for every optimizer on
+  the ResNet, it does so well below that LR. Past the fastest LR, training gets slower, the average
+  of the runs' weights stops working, and on the CNN and MLP the test loss at equal train loss
+  rises sharply (not on the ViT and ResNet).
+- **The LR matters more for the function than the optimizer does.** Different optimizers at low LR
+  are closer in their test predictions (JS 0.04 to 0.06) than one optimizer is to itself at a high
+  LR (0.06 to 0.15), on all four architectures. In weight space each optimizer still has its own
+  basin at low LR.
+- **A longer warmup removes the lottery (F11).** At each optimizer's fastest LR, the barrier between
+  data orders falls from as much as 1.6 with no warmup to at most 0.08 with 2560 warmup steps.
+- **A brief switch of optimizer changes the basin only early (F8).** A pulse in the first 50 to 100
+  steps moves the run to a different basin; a few hundred steps later the same pulse leaves little
+  or no trace. A 25-step pulse of SGD, Lion or Muon stops having any effect between step 50 and
+  step 400, depending on the architecture. Adam's pulses last longest, and on the ResNet they
+  change the basin at any time.
+- **Timing decides the basin, dose decides the function (F8b).** The test predictions move little:
+  the JS divergence between a pulsed and the unpulsed run is a median of 0.01 nats (at most 0.03
+  to 0.06) above that of the no-pulse control (0.03 to 0.06), and this difference depends mainly
+  on the length of the pulse, not on when it happens.
+- **The window closes because the basin widens (F9, F12).** A pulse moves the weights almost as
+  far late as early, but the same weight change matters less later. The largest kick that leaves
+  the basin unchanged grows linearly with the distance the run has moved from the init, with a
+  slope of 0.9 to 1.25 (CNN, MLP, ViT; not run on the ResNet).
+- **One angle predicts it (F10).** Seen from the init, a pulsed run that ends within about 30 to
+  40 degrees (CNN, ViT, ResNet) or 50 degrees (MLP) of the unpulsed run shares its basin, whatever
+  the pulse optimizer, its length and its timing (rank correlation between barrier and cosine
+  -0.87 to -0.94). Muon's pulses on the MLP follow a curve of their own.
+
+Known before, and reproduced here: networks become stable to the data order early in training
+(Frankle et al., 2020), and Adam breaks linear connectivity more than SGD unless its LR is lowered
+or warmed up (Altintas et al., 2023).
+
+For each architecture (`cnn`, `mlp`, `vit`, `resnet`; a few hours per architecture on one GPU):
+
+    for e in lr warmup pulse kick radius; do uv run python -m p46.basin $e --arch cnn; done
+    uv run python -m p46.basin_fig     # figures/F7 ... F12, figures/basin_summary.json
+
+`warmup` reads the results of `lr`. `--init_seed 1` repeats an experiment from a second
+initialization (`results/basin/*_init1.json`). The rough scripts of the exploration that led
+here, and a few results that exist only there, are in `explore/basin/`.
 
 ## Which script makes what in the checkpoint report
 | Report item | Produced by |
