@@ -1,5 +1,6 @@
 """Five summary figures (H1 to H5) of the basin.py results: one finding per figure, with the
-optimizers or pulse lengths pooled wherever the detailed figures of basin_fig.py split them."""
+optimizers or pulse lengths pooled wherever the detailed figures of basin_fig.py split them.
+Each is also saved without its title and subtitle, as *_cropped.png."""
 import argparse
 import os
 
@@ -27,11 +28,16 @@ def panels(n_rows, archs, height=3.0):
 
 
 def finish(fig, title, subtitle, out):
-    fig.suptitle(title, x=0.01, ha="left", fontsize=12.5, fontweight="bold", color=INK)
-    fig.text(0.01, 0.985 - 0.42 / fig.get_figheight(), subtitle, ha="left", va="top", fontsize=9.5, color="#55534e")
+    """Save the figure under a title and subtitle, and again as *_cropped.png without them."""
+    height = fig.get_figheight()
     lines = subtitle.count("\n") + 1
-    fig.tight_layout(rect=(0, 0, 1, 1 - (0.44 + 0.18 * lines) / fig.get_figheight()))
+    header = [fig.suptitle(title, x=0.01, ha="left", fontsize=12.5, fontweight="bold", color=INK),
+              fig.text(0.01, 0.985 - 0.42 / height, subtitle, ha="left", va="top", fontsize=9.5, color="#55534e")]
+    fig.tight_layout(rect=(0, 0, 1, 1 - (0.44 + 0.18 * lines) / height))
     fig.savefig(out, dpi=160)
+    for text in header:
+        text.set_visible(False)
+    fig.savefig(out.replace(".png", "_cropped.png"), dpi=160, bbox_inches="tight", pad_inches=0.08)
     plt.close(fig)
 
 
