@@ -28,12 +28,12 @@ rare-token (H3) and later-layers-first (H4) hypotheses are not supported.
 | `run_gpu_full.sh` | The plan's original full JS configuration |
 | `run_gpu_gulp.sh` | The full TinyStories experiment on a GPU, JS and GULP sides together (`SMOKE=1` runs a 3-minute CPU check) |
 | `launch.sh`, `status.sh` | Start `run_gpu_gulp.sh` in the background on a server so it survives logout (log in `run.log`), and check on it |
-| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json`, the CNN switching figure F4c and the basin figures F7 to F12 |
+| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json`, the CNN switching figure F4c, the basin figures F7 to F12 and the summary figures H1 to H5, S1 and S2 (each also as `*_cropped.png` without title) |
 | `figures_gulp_smoke/` | G1-G7 from the CPU smoke test of the GULP pipeline |
 | `results_gpu_run1/figures_full/` | First full GPU run (sparse early checkpoints, so early matched-loss points are confounded) |
 | `results_gpu_v2/figures_v2/` | **Final GPU run**: all F and G figures, `analysis.json`, `gulp_analysis.json`, `gulp_summary.json`, per-run logs |
 | `results_gpu_v2/logs/` | Stage logs of the final run |
-| `results/` | CPU-scale per-run `eval.json` / `log.json` / `args.json`, LR sweep, sanity checks, CNN switching and basin results |
+| `results/` | CPU-scale per-run `eval.json` / `log.json` / `args.json`, LR sweep, sanity checks, CNN switching, basin and alternating-optimizer results |
 | `checkpoint.tex/.pdf` | Oct 30 checkpoint report |
 | `figures_assumptions/` | Figures and assumptions write-up (Nov 12) |
 | `slides/` | Final presentation (Beamer), presenter guide, talk script and Q&A cheat sheet, with their figures |
@@ -56,6 +56,8 @@ scripts to regenerate them.
 - `pick_lr.py`: best LR per optimizer from a sweep folder
 - `cnn_switch.py`, `cnn_switch_fig.py`: optimizer-switching experiment on a small CIFAR-10 CNN and its figure F4c
 - `basin.py`, `basin_fig.py`: when training commits to a basin: LR regimes, warmup, optimizer pulses and kicks on a small CNN, MLP, vision transformer and ResNet (figures F7 to F12)
+- `basin_highlights.py`, `cnn_switch_highlights.py`: one-finding-per-figure summaries of the basin (H1 to H5) and switching (S1, S2) results
+- `alternate.py`: two optimizers taking turns, one step each, on the CNN
 
 ## Setup
 `uv sync` (add `--extra tinystories` for TinyStories), then run all modules from the repo root,
@@ -160,6 +162,43 @@ For each architecture (`cnn`, `mlp`, `vit`, `resnet`; a few hours per architectu
 `warmup` reads the results of `lr`. `--init_seed 1` repeats an experiment from a second
 initialization (`results/basin/*_init1.json`). The rough scripts of the exploration that led
 here, and a few results that exist only there, are in `explore/basin/`.
+
+## Alternating optimizers
+Two optimizers take turns on the CNN, one step each, each at its own learning rate
+(`p46/alternate.py`; same setup as the switching experiment, three data orders, a run fails if it
+has not reached train loss 0.5 after 20,000 steps). Two variants:
+
+- **Stale states (default).** Each optimizer keeps its own momentum and second moments between its
+  turns, so it continues from the state it had two steps earlier and never sees the gradients of
+  the other's steps.
+- **States that see every step (`--see_all`).** Every optimizer updates its state on every step and
+  only the one whose turn it is moves the weights.
+
+Results (`results/alternate/`, at 1x and 0.25x of every optimizer's learning rate):
+
+- **With stale states most mixes fail.** SGD with Adam or with Lion does not reach the end loss at
+  either learning rate. Mixes with Muon blow up or stall at 1x and train at 0.25x. Only Adam with
+  Lion trains at both, taking two to three times the steps of Adam alone.
+- **A stale copy of itself is already a handicap.** Two instances of one optimizer taking turns
+  cost SGD nothing, Adam 50 to 60% more steps and Muon 10 to 30%, and stop Lion from reaching the
+  end loss at all.
+- **Consecutive updates oppose each other.** The cosine between one weight update and the next is
+  +0.4 to +0.9 for an optimizer alone and -0.4 to -0.8 for an optimizer with a stale copy of
+  itself: each instance only sees every other gradient, so a back-and-forth of period two looks
+  to it like a steady push. (This reading fits the cosines but is not tested further, and does
+  not explain why SGD and Adam fail together when each tolerates a stale copy of itself.)
+- **With states that see every step all mixes train.** Self-alternation is then identical to the
+  optimizer alone. A mix needs a number of steps between those of its parents or fewer than both,
+  and in five of the six pairs the barrier from the mix to either parent is smaller than the
+  barrier between the parents.
+- **Not a clear gain in test loss.** Mixes with Muon reach a test loss of 0.75 to 0.79 against 0.79
+  to 0.86 for the optimizers alone, but Muon alone at half its learning rate reaches 0.76, and in
+  a mix Muon takes half the steps.
+
+About 40 minutes per run on one GPU:
+
+    uv run python -m p46.alternate                         # stale states -> results/alternate/cnn_lr1.json
+    uv run python -m p46.alternate --see_all --lr_scale 0.25
 
 ## Which script makes what in the checkpoint report
 | Report item | Produced by |
