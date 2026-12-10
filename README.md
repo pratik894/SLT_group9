@@ -28,12 +28,12 @@ rare-token (H3) and later-layers-first (H4) hypotheses are not supported.
 | `run_gpu_full.sh` | The plan's original full JS configuration |
 | `run_gpu_gulp.sh` | The full TinyStories experiment on a GPU, JS and GULP sides together (`SMOKE=1` runs a 3-minute CPU check) |
 | `launch.sh`, `status.sh` | Start `run_gpu_gulp.sh` in the background on a server so it survives logout (log in `run.log`), and check on it |
-| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json`, the CNN switching figure F4c, the basin figures F7 to F12 and the summary figures H1 to H5, S1 and S2 (each also as `*_cropped.png` without title) |
+| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json`, the switching figures F4c (one per architecture), the basin figures F7 to F12 and the summary figures H1 to H5, S1 and S2 (each also as `*_cropped.png` without title) |
 | `figures_gulp_smoke/` | G1-G7 from the CPU smoke test of the GULP pipeline |
 | `results_gpu_run1/figures_full/` | First full GPU run (sparse early checkpoints, so early matched-loss points are confounded) |
 | `results_gpu_v2/figures_v2/` | **Final GPU run**: all F and G figures, `analysis.json`, `gulp_analysis.json`, `gulp_summary.json`, per-run logs |
 | `results_gpu_v2/logs/` | Stage logs of the final run |
-| `results/` | CPU-scale per-run `eval.json` / `log.json` / `args.json`, LR sweep, sanity checks, CNN switching, basin and alternating-optimizer results |
+| `results/` | CPU-scale per-run `eval.json` / `log.json` / `args.json`, LR sweep, sanity checks, switching (`cnn_switch/`, `switch/`), basin and alternating-optimizer results |
 | `checkpoint.tex/.pdf` | Oct 30 checkpoint report |
 | `figures_assumptions/` | Figures and assumptions write-up (Nov 12) |
 | `slides/` | Final presentation (Beamer), presenter guide, talk script and Q&A cheat sheet, with their figures |
@@ -55,6 +55,7 @@ scripts to regenerate them.
 - `figures_gulp.py`: figures G1-G7 and `gulp_summary.json`
 - `pick_lr.py`: best LR per optimizer from a sweep folder
 - `cnn_switch.py`, `cnn_switch_fig.py`: optimizer-switching experiment on a small CIFAR-10 CNN and its figure F4c
+- `switch.py`: the same experiment on the MLP, vision transformer and ResNet of `basin.py`
 - `basin.py`, `basin_fig.py`: when training commits to a basin: LR regimes, warmup, optimizer pulses and kicks on a small CNN, MLP, vision transformer and ResNet (figures F7 to F12)
 - `basin_highlights.py`, `cnn_switch_highlights.py`: one-finding-per-figure summaries of the basin (H1 to H5) and switching (S1, S2) results
 - `alternate.py`: two optimizers taking turns, one step each, on the CNN
@@ -91,17 +92,47 @@ the top of `run_gpu_gulp.sh`. The final run peaked at about 58 GB of RAM.
 | G6 | MDS embedding of all checkpoints by GULP distance |
 | G7 | Gap restricted to rare vs common target tokens (H3) |
 
-## CNN switching experiment
+## Optimizer switching experiment
 Does the final function depend more on the optimizer that finishes training or on the starting
 point a different optimizer handed it? Everything is matched in loss: the start optimizer hands
 over when the train loss first reaches a switch level, every finish optimizer stops when it first
 reaches a common end loss, and the LR is constant after warmup. Destinations are compared by the
 JS divergence of their test predictions and by the loss barrier on the line between their weights.
-About 30 minutes on one GPU, under 2 GB of VRAM:
+On CIFAR-10 with a small CNN (`p46/cnn_switch.py`) and with the MLP, vision transformer and ResNet
+of the next section (`p46/switch.py`).
 
-    uv run python -m p46.cnn_switch --sweep   # LR sweep -> results/cnn_switch/lr_sweep.txt
-    uv run python -m p46.cnn_switch           # 5 seeds x 4 start x 4 finish optimizers x 4 switch losses
-    uv run python -m p46.cnn_switch_fig       # figures/F4c_cnn_switch.png, figures/cnn_switch_summary.json
+Two choices keep the optimizers on an equal footing. Every optimizer runs at half of the LR at
+which it trains fastest (from the `lr` experiment below): at the fastest LR itself the test loss
+at equal train loss is already raised for Adam and Muon on the CNN. And a finisher, which starts
+with empty state, raises its LR linearly over its first 20 steps: Adam at full LR with empty
+state takes full-size steps in every coordinate, which in the pulse experiment below throws a
+run out of its basin (`explore/adam/`).
+
+Results (S1, S2; per architecture F4c and `figures/*_switch_summary.json`):
+
+- **The start optimizer fixes the basin early (S1).** Two runs that differ only in start optimizer
+  end with a barrier between them (CNN 0.25, MLP 0.09, ViT 0.21, ResNet 0.84) wherever the switch
+  happens after the first one. Two runs that differ only in finish optimizer end as close as two
+  runs that differ only in data order (0.06, 0.01, 0.02, 0.26) once the switch comes late, and
+  already at the first switch level they are closer than runs with different starters on every
+  architecture. On the MLP and ViT the start optimizer has left little trace at the first switch
+  level (train loss 1.9): the basin is fixed between 1.9 and 1.6.
+- **The test predictions hardly depend on either.** The JS divergence between destinations is at
+  most 0.02 above that between data orders, whichever optimizer differs.
+- **The test loss depends on them only a little (S2).** Averaged over the other optimizer, the
+  choice of starter or of finisher moves the test loss by under 0.02 on the ViT and ResNet, where
+  the spread across data orders is 0.01. On the CNN Muon gives the lowest test loss (0.76 alone,
+  against 0.78 to 0.81), as a finisher and, when it hands over late, as a starter. On the MLP
+  finishing with Adam, or starting with Lion, costs about 0.02.
+
+From 25 minutes (MLP) to about two and a half hours (ViT; ResNet with `--seeds 3`) on one GPU,
+under 2 GB of VRAM:
+
+    uv run python -m p46.cnn_switch                    # 5 seeds x 4 start x 4 finish optimizers x 4 switch losses
+    uv run python -m p46.cnn_switch_fig                # figures/F4c_cnn_switch.png, figures/cnn_switch_summary.json
+    uv run python -m p46.switch --arch mlp             # also vit, resnet -> runs/switch/mlp
+    uv run python -m p46.cnn_switch_fig --runs runs/switch/mlp --name mlp
+    uv run python -m p46.cnn_switch_highlights         # S1, S2 (reads results/cnn_switch, results/switch/*/runs.json)
 
 ## When does training commit to a basin?
 Follow-ups to the switching experiment, on a CNN, an MLP, a tiny vision transformer and a small
@@ -134,17 +165,22 @@ Results (details and all numbers in `figures/basin_summary.json`):
   data orders falls from as much as 1.6 with no warmup to at most 0.08 with 2560 warmup steps.
 - **A brief switch of optimizer changes the basin only early (F8).** A pulse in the first 50 to 100
   steps moves the run to a different basin; a few hundred steps later the same pulse leaves little
-  or no trace. A 25-step pulse of SGD, Lion or Muon stops having any effect between step 50 and
-  step 400, depending on the architecture. Adam's pulses last longest, and on the ResNet they
-  change the basin at any time.
-- **Timing decides the basin, dose decides the function (F8b).** The test predictions move little:
-  the JS divergence between a pulsed and the unpulsed run is a median of 0.01 nats (at most 0.03
-  to 0.06) above that of the no-pulse control (0.03 to 0.06), and this difference depends mainly
-  on the length of the pulse, not on when it happens.
+  or no trace. A 25-step pulse stops having any effect by step 400 at the latest, and a 100-step
+  pulse by step 800, for every optimizer on every architecture. Adam's and Muon's pulses last
+  longest: their effect is gone two to eight times later than that of SGD's. (A pulse raises its LR over its
+  first 20 steps. Without that ramp Adam's pulses, and only Adam's, changed the basin far longer,
+  on the ResNet at any time: see `explore/adam/`.)
+- **Timing decides the basin, dose shifts the function (F8b).** The test predictions move little:
+  the JS divergence between a pulsed and the unpulsed run is about 0.01 nats above that of the
+  no-pulse control. This difference is ordered by the length of the pulse at every start step. A
+  400-step pulse leaves it whenever it comes (0.01 to 0.03, early or late), while that of a 25- or
+  100-step pulse fades for late pulses on the CNN, ViT and ResNet.
 - **The window closes because the basin widens (F9, F12).** A pulse moves the weights almost as
   far late as early, but the same weight change matters less later. The largest kick that leaves
   the basin unchanged grows linearly with the distance the run has moved from the init, with a
-  slope of 0.9 to 1.25 (CNN, MLP, ViT; not run on the ResNet).
+  slope of 0.9 to 1.25 (CNN, MLP, ViT; not run on the ResNet). (The numbers in this point, the
+  `kick` results of the ViT and ResNet, the `radius` results of the ViT and all `*_init1.json`
+  are from before pulses ramped their LR; their rerun is not in yet.)
 - **One angle predicts it (F10).** Seen from the init, a pulsed run that ends within about 30 to
   40 degrees (CNN, ViT, ResNet) or 50 degrees (MLP) of the unpulsed run shares its basin, whatever
   the pulse optimizer, its length and its timing (rank correlation between barrier and cosine
@@ -164,8 +200,9 @@ initialization (`results/basin/*_init1.json`). The rough scripts of the explorat
 here, and a few results that exist only there, are in `explore/basin/`.
 
 ## Alternating optimizers
-Two optimizers take turns on the CNN, one step each, each at its own learning rate
-(`p46/alternate.py`; same setup as the switching experiment, three data orders, a run fails if it
+Two optimizers take turns on the CNN, one step each, each at its own fastest learning rate
+(`p46/alternate.py`; same model, data and stopping rule as the switching experiment, three data
+orders, a run fails if it
 has not reached train loss 0.5 after 20,000 steps). Two variants:
 
 - **Stale states (default).** Each optimizer keeps its own momentum and second moments between its

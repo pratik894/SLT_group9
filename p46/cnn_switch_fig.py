@@ -1,4 +1,5 @@
-"""Figure F4c and summary for the CNN optimizer-switching experiment (cnn_switch.py).
+"""Figure F4c and summary for the optimizer-switching experiment (cnn_switch.py, and switch.py
+for the other architectures).
 
 Two destinations are compared in function space, by the mean JS divergence of their
 test-set predictions, and in weight space, by the loss barrier on the line between them.
@@ -19,6 +20,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from .basin_fig import ARCH_NAME
 from .compare import js_top1
 
 INIT_LOSS = math.log(10)  # loss at initialization: a switch here leaves only a finish optimizer
@@ -53,7 +55,7 @@ def by_category(conds, distance):
     return out
 
 
-def figure(metrics, switches, out):
+def figure(metrics, switches, title, out):
     """metrics: {y label: {switch: {category: distances}}}. One panel per metric."""
     fig, axes = plt.subplots(1, len(metrics), figsize=(9.5, 3.8))
     for ax, (ylabel, values) in zip(axes, metrics.items()):
@@ -71,7 +73,7 @@ def figure(metrics, switches, out):
         ax.grid(color="#e1e0d9", lw=0.6)
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].legend(fontsize=8, frameon=False)
-    fig.suptitle("F4c. CNN switching at matched loss: what moves the destination?", fontsize=11)
+    fig.suptitle(title, fontsize=11)
     fig.tight_layout()
     fig.savefig(out, dpi=150)
     plt.close(fig)
@@ -81,6 +83,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default="runs/cnn_switch")
     ap.add_argument("--out", default="figures")
+    ap.add_argument("--name", default="cnn", choices=list(ARCH_NAME),
+                    help="architecture, for the title and the names of the outputs")
     a = ap.parse_args()
 
     with open(os.path.join(a.runs, "runs.json")) as f:
@@ -96,7 +100,8 @@ def main():
         "loss barrier between final weights (nats)":
             {s: by_category(conds[s], lambda i, j: barrier[i, j]) for s in switches},
     }
-    figure(metrics, switches, os.path.join(a.out, "F4c_cnn_switch.png"))
+    figure(metrics, switches, f"F4c. {ARCH_NAME[a.name]} switching at matched loss: what moves the destination?",
+           os.path.join(a.out, f"F4c_{a.name}_switch.png"))
 
     final = defaultdict(list)  # final metrics of each (start, finish, switch), over seeds
     for r in runs:
@@ -109,7 +114,7 @@ def main():
     }
     summary["final"] = {k: dict(zip(("steps", "train_loss", "test_loss", "test_acc"), np.mean(v, axis=0)))
                         for k, v in final.items()}
-    with open(os.path.join(a.out, "cnn_switch_summary.json"), "w") as f:
+    with open(os.path.join(a.out, f"{a.name}_switch_summary.json"), "w") as f:
         json.dump(summary, f, indent=1)
     for ylabel, values in metrics.items():
         print(ylabel)

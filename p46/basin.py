@@ -13,6 +13,8 @@ warmup  Every optimizer at its fastest LR (taken from the results of `lr`), for 
 pulse   SGD all the way, except for a pulse of a few steps of another optimizer that starts
         at a given step. The pulsed runs share the SGD run up to the pulse and then each get
         their own data order. Shows until when a temporary switch still changes the basin.
+        Here and below, an optimizer that takes over ramps its LR over its first steps
+        (cnn_switch.ramped), so that a pulse is not also a restart at full LR from empty state.
 kick    Why a late pulse has no effect: because it moves the weights less, or because the
         same move matters less? Compares a pulse at each step with the weight change of the
         earliest pulse added at that step, and with random noise of the same size.
@@ -192,15 +194,16 @@ def sgd_run(setup, data, model, init):
 
 
 def run_steps(model, data, opt_name, lr_at, start, length, seed):
-    """`length` steps of a fresh optimizer from global step `start`, at LR lr_at(step)."""
+    """`length` steps of a new optimizer from global step `start`, at LR lr_at(step), ramped
+    over its first steps."""
     opt = make_optimizer(opt_name, model.parameters(), lr_at(start), wd=0.0)
     for step in range(start, start + length):
-        cs.train_step(model, opt, lr_at(step), data, seed, step)
+        cs.train_step(model, opt, cs.ramped(lr_at(step), step - start), data, seed, step)
 
 
 def pulsed_run(setup, data, model, weights, opt_name, start, length, seed):
     """From the SGD run's weights at step `start`: `length` steps of `opt_name` at its full
-    LR, then SGD with fresh state to the end loss. Returns (final step, destination)."""
+    LR, then SGD to the end loss. Returns (final step, destination)."""
     model.load_state_dict(weights)
     if length:
         run_steps(model, data, opt_name, lambda step: setup.pulse_lrs[opt_name], start, length, seed)
@@ -241,7 +244,7 @@ def run_pulse(setup, data, model, init):
 
 def after_pulse(setup, data, model, weights, opt_name, start, seed):
     """Weights KICK_LENGTH steps after `weights` (of the SGD run at step `start`): steps of
-    a pulse of `opt_name`, or of SGD with fresh state for None."""
+    a pulse of `opt_name`, or of SGD with new state for None."""
     model.load_state_dict(weights)
     if opt_name:
         run_steps(model, data, opt_name, lambda step: setup.pulse_lrs[opt_name], start, KICK_LENGTH, seed)

@@ -95,7 +95,7 @@ def fig_window(pulse, out):
     axes[0, 0].legend(fontsize=8, frameon=False)
     finish(fig, "H2. A 100-step switch of optimizer changes the basin only if it comes early",
            "SGD runs with one pulse of another optimizer (or of SGD at a larger LR), against the same run without it. "
-           "Exception: Adam on the ResNet.", out)
+           "A pulse ramps its LR over 20 steps.", out)
 
 
 def fig_dose(pulse, out):
@@ -119,9 +119,10 @@ def fig_dose(pulse, out):
     axes[0, 0].set_ylabel("barrier to unpulsed SGD (nats)")
     axes[1, 0].set_ylabel("JS to unpulsed SGD,\nabove the no-pulse control (nats)")
     axes[0, 0].legend(fontsize=8, frameon=False)
-    finish(fig, "H3. Timing decides the basin, dose decides the function",
-           "Top: the barrier falls with the pulse's start. Bottom: the shift in test predictions depends mostly on the "
-           "pulse's length. Median over the four pulse optimizers.", out)
+    finish(fig, "H3. Timing decides the basin, dose shifts the function",
+           "Top: the barrier falls to zero with the pulse's start. Bottom: the shift in test predictions is ordered by "
+           "the pulse's length at every start,\nand a 400-step pulse shifts them whenever it comes; the shift of a "
+           "shorter pulse fades for late starts. Median over the four pulse optimizers.", out)
 
 
 def fig_widening(kick, radius, out):

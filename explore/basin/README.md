@@ -4,6 +4,10 @@ Rough, one-off scripts from the exploration that led to the basin experiments. T
 that the numbers quoted from them can be traced; they are not cleaned up or maintained. The
 findings that held up were re-implemented and rerun in `p46/basin.py`.
 
+Everything here was run before `p46/basin.py` made a pulse, and the SGD after it, raise the LR
+over the first 20 steps (see `explore/adam/`). The numbers below that involve pulses come from
+pulses that start at full LR and were not rerun.
+
 Run from the repo root with this folder importable as `x2` (as it was named on the servers), e.g.
 `python -m x2.soup cnn`, with CIFAR-10 in `data/cifar10`. Raw outputs are in `out/`.
 

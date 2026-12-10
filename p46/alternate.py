@@ -2,8 +2,8 @@
 
 Each optimizer keeps its own state (momentum, second moments) between its turns, so at every
 step the acting optimizer continues from the state it had two steps earlier and never sees
-the gradients of the other's steps. Both use their own learning rate from cnn_switch.LRS,
-times a common --lr_scale. As everywhere in cnn_switch.py, all runs share one
+the gradients of the other's steps. Both use their own learning rate from LRS, times a
+common --lr_scale. As everywhere in cnn_switch.py, all runs share one
 initialization, the batch at a step depends only on the data order and the step, and a run
 stops when the train loss first reaches END_LOSS.
 
@@ -36,7 +36,9 @@ from .basin import flat
 from .compare import js_top1
 from .train import make_optimizer
 
-SCHEDULES = [(a,) for a in cs.LRS] + list(itertools.product(cs.LRS, repeat=2))
+# The fastest LRs in a coarse sweep (results/cnn_switch/lr_sweep.txt).
+LRS = {"sgd": 0.03, "adam": 3e-3, "lion": 3e-4, "muon": 1e-2}
+SCHEDULES = [(a,) for a in LRS] + list(itertools.product(LRS, repeat=2))
 CURVE_EVERY = 100  # steps between the points of the stored train-loss curve
 
 
@@ -54,7 +56,7 @@ def train(model, schedule, lr_scale, see_all, data, seed):
     until the train loss reaches END_LOSS or MAX_STEPS have passed. Returns the number of
     steps (None if END_LOSS was not reached) and, for every CURVE_EVERY steps, the train loss
     at their start and the mean cosine between consecutive weight updates."""
-    lrs = [lr_scale * cs.LRS[name] for name in schedule]
+    lrs = [lr_scale * LRS[name] for name in schedule]
     opts = [make_optimizer(name, model.parameters(), lr, wd=0.0) for name, lr in zip(schedule, lrs)]
     losses, cosines, window, last_update = [], [], [], None
     for step in range(cs.MAX_STEPS):

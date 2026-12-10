@@ -5,10 +5,12 @@ Everything is matched in loss rather than in steps, so that a slow optimizer is 
 mistaken for a different destination. For every data-order seed and every start
 optimizer A, we train from one shared initialization and snapshot the weights when the
 train loss first reaches each level in SWITCH_LOSSES. From every snapshot, every finish
-optimizer B (with fresh optimizer state) trains until the train loss first reaches
-END_LOSS. A -> A is the control for resetting the optimizer state. The LR is constant
-after warmup, so a late finisher can move as fast as an early one. The unswitched runs
-(A alone, down to END_LOSS) are stored with switch == END_LOSS.
+optimizer B trains until the train loss first reaches END_LOSS. B starts with new state
+and raises its LR over its first RAMP steps: at full LR an optimizer with empty state
+starts with oversized steps (see ramped). A -> A is the control for replacing the
+optimizer state. Apart from the warmup and this ramp the LR is constant, so a late
+finisher can move as fast as an early one. The unswitched runs (A alone, down to END_LOSS)
+are stored with switch == END_LOSS.
 
 Outputs, compared by cnn_switch_fig.py: runs.json (metadata of each run), final_logp.npy
 (each destination's log-probabilities on the test set) and barrier.npy (height of the
@@ -31,11 +33,14 @@ SWITCH_LOSSES = (1.6, 1.2, 0.9, 0.7)  # the loss at initialization is ln(10) = 2
 END_LOSS = 0.5
 MAX_STEPS = 20000  # per training segment
 WARMUP = 160
+RAMP = 20  # steps over which an optimizer that takes over in the middle of a run raises its LR
 BATCH = 128
 CLIP = 1.0
 EVAL_EVERY = 20  # steps between measurements of the train loss
-# Peak LRs: the fewest steps to END_LOSS in the --sweep grid below.
-LRS = {"sgd": 0.03, "adam": 3e-3, "lion": 3e-4, "muon": 1e-2}
+# Half of the LR with the fewest steps to END_LOSS in the `lr` experiment of basin.py
+# (results/basin/cnn_lr.json). At the fastest LR itself the weights jitter so much that the
+# test loss at equal train loss is raised, most of all for Adam.
+LRS = {"sgd": 0.0225, "adam": 1.5e-3, "lion": 2.25e-4, "muon": 5e-3}
 SWEEP = {
     "sgd": (0.01, 0.03, 0.1, 0.3),
     "adam": (3e-4, 1e-3, 3e-3, 1e-2),
@@ -101,20 +106,31 @@ def train_step(model, opt, lr, data, seed, step):
     opt.step()
 
 
+def ramped(lr, steps_done):
+    """The LR of an optimizer that has taken `steps_done` steps since it took over with empty
+    state: raised linearly over RAMP steps. At full LR, Adam's bias correction would make its
+    first steps of full size in every coordinate, which moves the weights as far in 10 steps
+    as in the 90 after them and by itself can change the basin."""
+    return lr * min(1.0, (steps_done + 1) / RAMP)
+
+
 def train(model, opt_name, lr, data, seed, step, targets, warmup=WARMUP):
-    """Train `model` in place from global step `step` with a fresh optimizer, until the train
-    loss has reached every level in `targets` (decreasing) or MAX_STEPS have passed.
-    Returns [(step, weights)] at the first time each level was reached."""
+    """Train `model` in place from global step `step` with a new optimizer, until the train
+    loss has reached every level in `targets` (decreasing) or MAX_STEPS have passed. An
+    optimizer that takes over in the middle of a run (step > 0) ramps its LR. Returns
+    [(step, weights)] at the first time each level was reached."""
+    start = step
     opt = make_optimizer(opt_name, model.parameters(), lr, wd=0.0)
     reached = []
-    for step in range(step, step + MAX_STEPS):
+    for step in range(start, start + MAX_STEPS):
         if step % EVAL_EVERY == 0:
             loss = evaluate(model, *data["monitor"])[1]
             while len(reached) < len(targets) and loss <= targets[len(reached)]:
                 reached.append((step, copy.deepcopy(model.state_dict())))
             if len(reached) == len(targets):
                 break
-        train_step(model, opt, warmed_up(lr, step, warmup), data, seed, step)
+        lr_now = warmed_up(lr, step, warmup)
+        train_step(model, opt, ramped(lr_now, step - start) if start else lr_now, data, seed, step)
     return reached
 
 
@@ -139,6 +155,58 @@ def sweep(model, init, data):
             print(f"{opt_name:5s} lr {lr:<7g} train loss {END_LOSS}: {steps}", flush=True)
 
 
+def experiment(model, init, data, lrs, switch_losses, end_loss, seeds):
+    """The switching experiment from the weights `init`, with the optimizers and LRs of `lrs`.
+    Returns the metadata of every run, the log-probabilities of its destination on the test
+    set [run, test image, class] and the loss barriers between destinations that switched at
+    the same loss [run, run]."""
+    runs, logps, finals = [], [], []
+
+    def record(start, finish, switch, seed, step, weights):
+        model.load_state_dict(weights)
+        _, train_loss, _ = evaluate(model, *data["monitor"])
+        logp, test_loss, test_acc = evaluate(model, *data["test"])
+        runs.append({"start": start, "finish": finish, "switch": switch, "seed": seed, "steps": step,
+                     "train_loss": train_loss, "test_loss": test_loss, "test_acc": test_acc})
+        logps.append(logp.cpu().numpy())
+        finals.append(weights)
+        print(f"seed {seed} {start:>5s} -> {finish:5s} at loss {switch}: {step:5d} steps, train {train_loss:.4f} "
+              f"test {test_loss:.4f} acc {test_acc:.4f}", flush=True)
+
+    for seed in range(seeds):
+        for start in lrs:
+            model.load_state_dict(init)
+            reached = train(model, start, lrs[start], data, seed, 0, [*switch_losses, end_loss])
+            if len(reached) <= len(switch_losses):
+                print(f"seed {seed} {start:>5s}: end loss not reached, left out", flush=True)
+                continue
+            *snapshots, end = reached
+            record(start, start, end_loss, seed, *end)
+            for switch, (step, weights) in zip(switch_losses, snapshots, strict=True):
+                for finish in lrs:
+                    model.load_state_dict(weights)
+                    reached = train(model, finish, lrs[finish], data, seed, step, [end_loss])
+                    if reached:
+                        record(start, finish, switch, seed, *reached[0])
+                    else:
+                        print(f"seed {seed} {start:>5s} -> {finish:5s} at loss {switch}: end loss not reached, "
+                              f"left out", flush=True)
+
+    barriers = np.full((len(runs), len(runs)), np.nan)
+    for i, j in itertools.combinations(range(len(runs)), 2):
+        if runs[i]["switch"] == runs[j]["switch"]:
+            barriers[i, j] = barriers[j, i] = barrier(model, finals[i], finals[j], *data["monitor"])
+    return runs, np.stack(logps), barriers
+
+
+def save(out, runs, logps, barriers):
+    os.makedirs(out, exist_ok=True)
+    np.save(os.path.join(out, "final_logp.npy"), logps)
+    np.save(os.path.join(out, "barrier.npy"), barriers)
+    with open(os.path.join(out, "runs.json"), "w") as f:
+        json.dump(runs, f, indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/cifar10")
@@ -156,42 +224,7 @@ def main():
     init = copy.deepcopy(model.state_dict())  # shared by all runs
     if a.sweep:
         return sweep(model, init, data)
-
-    runs, logps, finals = [], [], []
-
-    def record(start, finish, switch, seed, step, weights):
-        model.load_state_dict(weights)
-        _, train_loss, _ = evaluate(model, *data["monitor"])
-        logp, test_loss, test_acc = evaluate(model, *data["test"])
-        runs.append({"start": start, "finish": finish, "switch": switch, "seed": seed, "steps": step,
-                     "train_loss": train_loss, "test_loss": test_loss, "test_acc": test_acc})
-        logps.append(logp.cpu().numpy())
-        finals.append(weights)
-        print(f"seed {seed} {start:>5s} -> {finish:5s} at loss {switch}: {step:5d} steps, train {train_loss:.4f} "
-              f"test {test_loss:.4f} acc {test_acc:.4f}", flush=True)
-
-    for seed in range(a.seeds):
-        for start in LRS:
-            model.load_state_dict(init)
-            *snapshots, end = train(model, start, LRS[start], data, seed, 0, [*SWITCH_LOSSES, END_LOSS])
-            record(start, start, END_LOSS, seed, *end)
-            for switch, (step, weights) in zip(SWITCH_LOSSES, snapshots, strict=True):
-                for finish in LRS:
-                    model.load_state_dict(weights)
-                    [end] = train(model, finish, LRS[finish], data, seed, step, [END_LOSS])
-                    record(start, finish, switch, seed, *end)
-
-    # Loss barriers between all destinations that switched at the same loss.
-    barriers = np.full((len(runs), len(runs)), np.nan)
-    for i, j in itertools.combinations(range(len(runs)), 2):
-        if runs[i]["switch"] == runs[j]["switch"]:
-            barriers[i, j] = barriers[j, i] = barrier(model, finals[i], finals[j], *data["monitor"])
-
-    os.makedirs(a.out, exist_ok=True)
-    np.save(os.path.join(a.out, "final_logp.npy"), np.stack(logps))  # [run, test image, class]
-    np.save(os.path.join(a.out, "barrier.npy"), barriers)  # [run, run]
-    with open(os.path.join(a.out, "runs.json"), "w") as f:
-        json.dump(runs, f, indent=1)
+    save(a.out, *experiment(model, init, data, LRS, SWITCH_LOSSES, END_LOSS, a.seeds))
 
 
 if __name__ == "__main__":
