@@ -215,7 +215,7 @@ def fig_radius(results, out):
         ax.set_title(ARCH_NAME[arch], loc="left", fontsize=10, fontweight="bold")
         ax.legend(fontsize=7.5, frameon=False, loc="upper left")
         style(ax)
-    fig.suptitle("F12. The basin tolerates kicks in proportion to the distance moved from the init", fontsize=11)
+    fig.suptitle("F12. The kick the basin tolerates grows linearly with the distance moved from the init", fontsize=11)
     fig.tight_layout()
     fig.savefig(out, dpi=150)
     plt.close(fig)

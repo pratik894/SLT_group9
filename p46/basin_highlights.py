@@ -129,7 +129,7 @@ def fig_widening(kick, radius, out):
     """Top: barrier after a pulse, after the first pulse's weight change applied later, and
     after noise of that size. Bottom: the largest tolerated kick against the distance from the init."""
     kinds = {"native": ("a pulse at this step", "#2a78d6", "-"),
-             "transplant": ("the step-0 pulse's weight change, applied here", "#eb6834", "-"),
+             "transplant": ("the step-0 pulse's weight change, here", "#eb6834", "-"),
              "random": ("random noise of that size", GRAY, "--")}
     directions = {"pulse": ("towards an early pulse's effect", "#2a78d6", "o"),
                   "random": ("in a random direction", GRAY, "s")}
@@ -157,8 +157,9 @@ def fig_widening(kick, radius, out):
     axes[0, 0].set_ylabel("barrier to unpulsed SGD (nats)")
     axes[1, 0].set_ylabel("largest tolerated kick (weight norm)")
     axes[0, 0].legend(fontsize=7.5, frameon=False, loc="upper right")
-    finish(fig, "H4. The window closes because the basin widens, in proportion to the distance from the init",
-           "Top: the weight change that changes the basin at step 0 is harmless later (mean over pulse optimizers).\n"
+    finish(fig, "H4. The window closes because the basin widens, linearly with the distance from the init",
+           "Top: the weight change that changes the basin at step 0 matters less the later it is applied (mean over "
+           "pulse optimizers).\n"
            "Bottom: the kick the run tolerates (barrier under 0.05) grows linearly.", out)
 
 

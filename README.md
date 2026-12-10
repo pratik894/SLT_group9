@@ -175,16 +175,16 @@ Results (details and all numbers in `figures/basin_summary.json`):
   no-pulse control. This difference is ordered by the length of the pulse at every start step. A
   400-step pulse leaves it whenever it comes (0.01 to 0.03, early or late), while that of a 25- or
   100-step pulse fades for late pulses on the CNN, ViT and ResNet.
-- **The window closes because the basin widens (F9, F12).** A pulse moves the weights almost as
-  far late as early, but the same weight change matters less later. The largest kick that leaves
-  the basin unchanged grows linearly with the distance the run has moved from the init, with a
-  slope of 0.9 to 1.25 (CNN, MLP, ViT; not run on the ResNet). (The numbers in this point, the
-  `kick` results of the ViT and ResNet, the `radius` results of the ViT and all `*_init1.json`
-  are from before pulses ramped their LR; their rerun is not in yet.)
-- **One angle predicts it (F10).** Seen from the init, a pulsed run that ends within about 30 to
-  40 degrees (CNN, ViT, ResNet) or 50 degrees (MLP) of the unpulsed run shares its basin, whatever
+- **The window closes because the basin widens (F9, F12).** A late pulse still moves the weights
+  half to three quarters as far as an early one. And the weight change caused by the pulse at
+  step 0, added to the weights at a later step, changes the basin less and less: its barrier falls
+  from 0.11 to 0.55 at step 0 to at most 0.05 at the last step tested. The largest kick that
+  leaves the basin unchanged grows linearly with the distance the run has moved from the init,
+  with a slope of 0.9 to 1.2 (CNN, MLP, ViT; not run on the ResNet).
+- **One angle predicts it (F10).** Seen from the init, a pulsed run that ends within about 40
+  degrees (CNN, ViT, ResNet) or 50 degrees (MLP) of the unpulsed run shares its basin, whatever
   the pulse optimizer, its length and its timing (rank correlation between barrier and cosine
-  -0.87 to -0.94). Muon's pulses on the MLP follow a curve of their own.
+  -0.86 to -0.94). Muon's pulses on the MLP follow a curve of their own.
 
 Known before, and reproduced here: networks become stable to the data order early in training
 (Frankle et al., 2020), and Adam breaks linear connectivity more than SGD unless its LR is lowered
