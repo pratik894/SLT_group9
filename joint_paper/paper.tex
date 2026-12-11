@@ -29,18 +29,13 @@
 \textbf{[Anthony to do]}
 
 % [Pratik: representation-analysis part of the abstract]
-In the representation analysis we ask whether two networks trained to the same loss with different
-optimizers compute the same function. We train a 4.3M-parameter GPT on TinyStories with SGD with
-momentum, AdamW and Lion from one shared initialization and compare runs \emph{at matched held-out
-loss} against a \emph{seed-noise floor} (same optimizer, different data order), both in their
-predictions, with the Jensen--Shannon divergence, and layer by layer in their hidden representations,
-with the GULP distance. Late in training every optimizer pair is above the floor in every transformer
-block: the representation gap is $1.3$--$1.6\times$ the floor inside the network but only
-$1.1$--$1.2\times$ in the output distribution. SGD is the most different optimizer and AdamW and Lion
-are the closest pair. Of four mechanistic hypotheses only one is partly supported: the split starts
-within SGD's first 10 steps, well before it reaches its stability threshold, and it is neither
-concentrated on rare tokens nor top-down. Loss curves, and even output distributions, understate how
-much the optimizer changes what a language model learns.
+Do optimizers that reach the same loss learn the same representations? We train a 4.3M-parameter GPT on
+TinyStories with SGD with momentum, AdamW and Lion from one initialization and compare runs at matched held-out
+loss, layer by layer with the GULP distance and in their predictions with the Jensen--Shannon divergence, against
+a floor given by data-order noise. At the final matched loss, every optimizer pair is $1.3$--$1.6\times$ the floor
+inside the network but only $1.1$--$1.2\times$ at the output; SGD is the most different and AdamW--Lion the closest
+pair. The split appears within SGD's first 10 steps, before it reaches its stability threshold, and is not
+concentrated on rare tokens or in later layers. Equal loss does not imply equal features.
 \end{abstract}
 
 \section{Introduction}
@@ -48,23 +43,14 @@ much the optimizer changes what a language model learns.
 The past decade has seen a massive proliferation of different optimizers used to train neural networks. Some of these optimizers such as Muon empirically produce good results but are poorly understood from a theoretical perspective. We investigated TODO
 
 % [Pratik: representation-analysis motivation]
-Statistical learning theory suggests why the choice of optimizer could matter beyond speed. An
-over-parameterized network has many global minimizers, and the optimizer's \emph{implicit bias}
-selects among them \cite{soudry2018implicit,gunasekar2018characterizing,xie2024adamw,chen2024lionlyapunov}.
-If these biases act in practice, two networks trained to the same loss with different optimizers
-could compute different functions, and loss curves would hide it. In Section~\ref{sec:rep} we test
-this on a small language model. We ask whether, \emph{at equal loss}, SGD with momentum, AdamW and
-Lion learn the same predictions and the same internal features, and if not, when and where they
-diverge. Three design choices make the question answerable. (i)~We compare runs at \emph{matched
-held-out loss}, so a slow optimizer is not mistaken for a different one. (ii)~We calibrate every
-distance against a \emph{seed-noise floor}: the distance between two runs of one optimizer that differ
-only in data order. (iii)~We compare hidden representations layer by layer with GULP
-\cite{boix2022gulp}, a metric with a prediction-based guarantee, alongside CCA, CKA and Procrustes.
-
-We find that, at equal loss, every optimizer pair differs by $1.3$--$1.6\times$ the seed floor
-inside the network but only by $1.1$--$1.2\times$ in its outputs. SGD is the most different optimizer
-and AdamW and Lion are the closest pair. The split starts within SGD's first 10 steps, and it is not
-explained by stability thresholds, by rare tokens or by a top-down spread across layers.
+Over-parameterized networks have many minimizers, and the optimizer's implicit bias selects among them
+\cite{soudry2018implicit,gunasekar2018characterizing,xie2024adamw,chen2024lionlyapunov}, so two runs at the same loss
+may compute different functions. Section~\ref{sec:rep} tests this on a small GPT trained with SGD with momentum, AdamW and
+Lion. We compare runs at \emph{matched held-out loss}, so speed is not mistaken for difference; calibrate every distance
+against a \emph{seed-noise floor} (two runs of one optimizer that differ only in data order); and compare each layer's
+representation with GULP \cite{boix2022gulp}, alongside CCA, CKA and Procrustes. At equal loss, every optimizer pair is
+$1.3$--$1.6\times$ the floor inside the network but only $1.1$--$1.2\times$ at the output; SGD is the most different
+optimizer, and the split starts within its first 10 steps, before any stability threshold is reached.
 
 \textbf{[Anthony to do]}
 
@@ -341,18 +327,47 @@ by only $1.1$--$1.2\times$. The split starts within SGD's first 10 steps and is 
 
 
 
+\paragraph{Implications.}
+\emph{For theory:} implicit-bias results characterize limit points
+\cite{soudry2018implicit,gunasekar2018characterizing,xie2024adamw,chen2024lionlyapunov}, but here the selection among
+solutions is visible within the first few percent of training and already follows their geometric ordering ($\ell_2$-type SGD far from the
+$\ell_\infty$-type pair), so a theory of optimizer-dependent solutions has to model the early large-LR transient \cite{lewkowycz2020catapult},
+not only the end point. Edge-of-stability theory \cite{cohen2021eos,cohen2022adaptive} correctly predicts where SGD's sharpness settles but not
+when the optimizers separate. Because algorithms at equal empirical risk produce features that differ beyond seed noise while their outputs nearly
+agree, generalization arguments that only look at the output function cannot see an effect that matters wherever features are reused.
+Finally, ``similar'' representations are only meaningful relative to a seed floor and a weighting of directions: the same gap is
+$1.03\times$ the floor under CCA and up to $5.7\times$ under CKA.
+\emph{For practice:} equal validation loss does not certify equal features, so optimizer comparisons should add a representation distance against
+a seed floor, or downstream probes; interpretability findings should be checked across optimizers; and different optimizers at equal loss are a
+cheap source of representational diversity, for example for ensembles. We see no direct societal risk beyond over-generalizing small-scale results.
+
 % [Pratik: limitations of the representation analysis]
-\paragraph{Limitations.}
-The representation results come from one 4.3M-parameter model, one corpus and three seeds per
-optimizer, so floor standard deviations and onset levels are uncertain; 8--10 seeds, two more model
-sizes and a second corpus would tighten them. Each optimizer is run at one tuned learning rate with no
-weight decay, so part of the ``optimizer effect'' may be an effective-step-size effect; comparing at
-several learning rates or at matched update size would separate the two. At equal loss the cosine
-schedule is at different phases for different optimizers; constant-LR runs stopped at a common loss
-would remove this. Finally, GULP bounds ridge-probe gaps rather than measuring a task gap, and our
-stitching and probe check (Appendix~\ref{app:stitch}) uses a smaller model whose optimizer ordering
-differs, so it shows that equal-loss differences \emph{can} be functional without measuring them for
-the main model.
+\paragraph{Limitations and how to test them.}
+\textbf{What we do not show.} We do not show that any optimizer generalizes better, that the GULP gap causes a downstream task gap, or which
+mechanism selects the solution; we only rule out three candidate mechanisms (H2--H4).
+\par\textbf{Scale and seeds.} One 4.3M-parameter model, one corpus, 5{,}000 steps and three data orders per optimizer, so each floor rests on six seed pairs,
+floor standard deviations and onset levels are uncertain, and the band rule is applied over many levels, layers and pairs without a
+multiple-comparison correction. \emph{Test:} 8--10 seeds with bootstrap intervals or a seed-label permutation test, two more model sizes and a
+second corpus.
+\par\textbf{Shared initialization.} All runs start from one initialization, so the floor measures data-order noise only. A floor from different
+initializations would be larger and could absorb part of the gap, which would weaken ``different representations'' to ``within ordinary
+run-to-run variation''. \emph{Test:} add runs from several initializations and recompute the ratios.
+\par\textbf{One hyperparameter point per optimizer} (tuned peak LR, default betas, no weight decay). Part of the ``optimizer effect'' may be an
+effective-step-size effect, and the $\ell_\infty$ theory \cite{xie2024adamw,chen2024lionlyapunov} assumes weight decay, so the agreement of our
+ordering with it is suggestive rather than a test. \emph{Test:} several LRs per optimizer or matched update size, with weight decay.
+\par\textbf{Matching.} Matched checkpoints differ by up to 0.08 nats and the cosine schedule is at different phases at equal loss. The floors are
+matched with the same tolerance, which limits but does not remove the bias. \emph{Test:} interpolate between checkpoints, and use constant-LR runs
+stopped at a common loss.
+\par\textbf{Estimation.} The plug-in GULP error grows like $1/(\lambda^3\sqrt n)$ and the 4{,}096 positions come from 64 correlated sequences, so
+small-$\lambda$ and CCA values are noisy. Pairs and floors use the same positions and $n$, and the frequency analysis equalizes $n$; the
+conclusion holds across the whole $\lambda$ sweep and under CCA, CKA and Procrustes (Fig.~\ref{fig:g4}a), though the effect size depends on the metric.
+\emph{Test:} larger $n$ from more sequences.
+\par\textbf{Functional relevance.} The stitching and probe check (Appendix~\ref{app:stitch}) uses a smaller character-level model whose ordering
+differs (Lion, not SGD, is most distinct). It shows that equal-loss differences \emph{can} be functional, not how large they are for the main model.
+\emph{Test:} stitching and downstream probes on the TinyStories checkpoints.
+\par\textbf{Compute.} Each language-model run takes 7--9 minutes on one AMD Radeon RX 7900; the full pipeline (sweep, 9 runs, sharpness,
+representations, analysis) takes a few hours and peaks at 58\,GB of RAM, and the stitching study about an hour on 4 CPU cores, so all of the tests
+above are affordable.
 
 
 Task: Submit the final paper and a link to a public code repository.

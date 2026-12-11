@@ -1,5 +1,19 @@
-% ===== Entries added by Pratik for the Representation Analysis section =====
-% Append these to paper.bib. AdamW reuses Anthony's existing key.
+% ===== Entries cited by Pratik's parts of the paper. Append to the shared paper.bib.
+% AdamW, Adam and momentum reuse Anthony's existing keys.
+
+@article{alain2016understanding,
+  author  = {Alain, Guillaume and Bengio, Yoshua},
+  title   = {Understanding intermediate layers using linear classifier probes},
+  journal = {arXiv preprint arXiv:1610.01644},
+  year    = {2016}
+}
+
+@inproceedings{bansal2021revisiting,
+  author    = {Bansal, Yamini and Nakkiran, Preetum and Barak, Boaz},
+  title     = {Revisiting model stitching to compare neural representations},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2021}
+}
 
 @inproceedings{boix2022gulp,
   author    = {Boix-Adser{\`a}, Enric and Lawrence, Hannah and Stepaniants, George and Rigollet, Philippe},
@@ -22,13 +36,6 @@
   year      = {2024}
 }
 
-@inproceedings{xie2024adamw,
-  author    = {Xie, Shuo and Li, Zhiyuan},
-  title     = {Implicit bias of {AdamW}: $\ell_\infty$-norm constrained optimization},
-  booktitle = {International Conference on Machine Learning},
-  year      = {2024}
-}
-
 @inproceedings{cohen2021eos,
   author    = {Cohen, Jeremy M. and Kaur, Simran and Li, Yuanzhi and Kolter, J. Zico and Talwalkar, Ameet},
   title     = {Gradient descent on neural networks typically occurs at the edge of stability},
@@ -43,14 +50,54 @@
   year    = {2022}
 }
 
-@article{polyak1964some,
-  author  = {Polyak, Boris T.},
-  title   = {Some methods of speeding up the convergence of iteration methods},
-  journal = {USSR Computational Mathematics and Mathematical Physics},
-  volume  = {4},
-  number  = {5},
-  pages   = {1--17},
-  year    = {1964}
+@inproceedings{damian2023selfstab,
+  author    = {Damian, Alex and Nichani, Eshaan and Lee, Jason D.},
+  title     = {Self-stabilization: the implicit bias of gradient descent at the edge of stability},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2023}
+}
+
+@inproceedings{ding2021grounding,
+  author    = {Ding, Frances and Denain, Jean-Stanislas and Steinhardt, Jacob},
+  title     = {Grounding representation similarity through statistical testing},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2021}
+}
+
+@article{eldan2023tinystories,
+  author  = {Eldan, Ronen and Li, Yuanzhi},
+  title   = {{TinyStories}: how small can language models be and still speak coherent {English}?},
+  journal = {arXiv preprint arXiv:2305.07759},
+  year    = {2023}
+}
+% Extra entries needed only if you use pratik_intro_related_proposed.tex. Append to paper.bib.
+
+@inproceedings{gunasekar2018characterizing,
+  author    = {Gunasekar, Suriya and Lee, Jason and Soudry, Daniel and Srebro, Nathan},
+  title     = {Characterizing implicit bias in terms of optimization geometry},
+  booktitle = {International Conference on Machine Learning},
+  year      = {2018}
+}
+
+@misc{karpathy2022nanogpt,
+  author       = {Karpathy, Andrej},
+  title        = {{nanoGPT}},
+  howpublished = {\url{https://github.com/karpathy/nanoGPT}},
+  year         = {2022}
+}
+
+@inproceedings{kornblith2019similarity,
+  author    = {Kornblith, Simon and Norouzi, Mohammad and Lee, Honglak and Hinton, Geoffrey},
+  title     = {Similarity of neural network representations revisited},
+  booktitle = {International Conference on Machine Learning},
+  year      = {2019}
+}
+
+@inproceedings{kunstner2023noise,
+  author    = {Kunstner, Frederik and Chen, Jacques and Lavington, Jonathan Wilder and Schmidt, Mark},
+  title     = {Noise is not the main factor behind the gap between {SGD} and {Adam} on transformers, but sign descent might be},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2023}
 }
 
 @inproceedings{kunstner2024heavy,
@@ -67,34 +114,57 @@
   year      = {2015}
 }
 
-@inproceedings{bansal2021revisiting,
-  author    = {Bansal, Yamini and Nakkiran, Preetum and Barak, Boaz},
-  title     = {Revisiting model stitching to compare neural representations},
+@article{lewkowycz2020catapult,
+  author  = {Lewkowycz, Aitor and Bahri, Yasaman and Dyer, Ethan and Sohl-Dickstein, Jascha and Gur-Ari, Guy},
+  title   = {The large learning rate phase of deep learning: the catapult mechanism},
+  journal = {arXiv preprint arXiv:2003.02218},
+  year    = {2020}
+}
+
+@inproceedings{li2016convergent,
+  author    = {Li, Yixuan and Yosinski, Jason and Clune, Jeff and Lipson, Hod and Hopcroft, John},
+  title     = {Convergent learning: do different neural networks learn the same representations?},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2016}
+}
+
+@inproceedings{morcos2018insights,
+  author    = {Morcos, Ari S. and Raghu, Maithra and Bengio, Samy},
+  title     = {Insights on representational similarity in neural networks with canonical correlation},
   booktitle = {Advances in Neural Information Processing Systems},
-  year      = {2021}
+  year      = {2018}
 }
 
-@article{alain2016understanding,
-  author  = {Alain, Guillaume and Bengio, Yoshua},
-  title   = {Understanding intermediate layers using linear classifier probes},
-  journal = {arXiv preprint arXiv:1610.01644},
-  year    = {2016}
+@article{pascanu2025optimizers,
+  author  = {Pascanu, Razvan and Lyle, Clare and Modoranu, Ionut-Vlad and Elosegui Borras, Naima and Alistarh, Dan and Veli{\v{c}}kovi{\'c}, Petar and Chandar, Sarath and De, Soham and Martens, James},
+  title   = {Optimizers qualitatively alter solutions and we should leverage this},
+  journal = {arXiv preprint arXiv:2507.12224},
+  year    = {2025}
 }
 
-@misc{karpathy2022nanogpt,
-  author       = {Karpathy, Andrej},
-  title        = {{nanoGPT}},
-  howpublished = {\url{https://github.com/karpathy/nanoGPT}},
-  year         = {2022}
+@article{polyak1964some,
+  author  = {Polyak, Boris T.},
+  title   = {Some methods of speeding up the convergence of iteration methods},
+  journal = {USSR Computational Mathematics and Mathematical Physics},
+  volume  = {4},
+  number  = {5},
+  pages   = {1--17},
+  year    = {1964}
 }
 
-@article{eldan2023tinystories,
-  author  = {Eldan, Ronen and Li, Yuanzhi},
-  title   = {{TinyStories}: how small can language models be and still speak coherent {English}?},
-  journal = {arXiv preprint arXiv:2305.07759},
-  year    = {2023}
+@inproceedings{raghu2017svcca,
+  author    = {Raghu, Maithra and Gilmer, Justin and Yosinski, Jason and Sohl-Dickstein, Jascha},
+  title     = {{SVCCA}: singular vector canonical correlation analysis for deep learning dynamics and interpretability},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2017}
 }
-% Extra entries needed only if you use pratik_intro_related_proposed.tex. Append to paper.bib.
+
+@article{sharon2024architecture,
+  author  = {Sharon, Yuval and Dar, Yehuda},
+  title   = {How do the architecture and optimizer affect representation learning? {On} the training dynamics of representations in deep neural networks},
+  journal = {arXiv preprint arXiv:2405.17377},
+  year    = {2024}
+}
 
 @article{soudry2018implicit,
   author  = {Soudry, Daniel and Hoffer, Elad and Nacson, Mor Shpigel and Gunasekar, Suriya and Srebro, Nathan},
@@ -106,25 +176,18 @@
   year    = {2018}
 }
 
-@inproceedings{gunasekar2018characterizing,
-  author    = {Gunasekar, Suriya and Lee, Jason and Soudry, Daniel and Srebro, Nathan},
-  title     = {Characterizing implicit bias in terms of optimization geometry},
+@inproceedings{williams2021generalized,
+  author    = {Williams, Alex H. and Kunz, Erin and Kornblith, Simon and Linderman, Scott W.},
+  title     = {Generalized shape metrics on neural representations},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2021}
+}
+
+@inproceedings{xie2024adamw,
+  author    = {Xie, Shuo and Li, Zhiyuan},
+  title     = {Implicit bias of {AdamW}: $\ell_\infty$-norm constrained optimization},
   booktitle = {International Conference on Machine Learning},
-  year      = {2018}
-}
-
-@inproceedings{damian2023selfstab,
-  author    = {Damian, Alex and Nichani, Eshaan and Lee, Jason D.},
-  title     = {Self-stabilization: the implicit bias of gradient descent at the edge of stability},
-  booktitle = {International Conference on Learning Representations},
-  year      = {2023}
-}
-
-@inproceedings{kunstner2023noise,
-  author    = {Kunstner, Frederik and Chen, Jacques and Lavington, Jonathan Wilder and Schmidt, Mark},
-  title     = {Noise is not the main factor behind the gap between {SGD} and {Adam} on transformers, but sign descent might be},
-  booktitle = {International Conference on Learning Representations},
-  year      = {2023}
+  year      = {2024}
 }
 
 @inproceedings{zhang2020adaptive,
@@ -139,60 +202,4 @@
   title     = {Why transformers need {Adam}: a {Hessian} perspective},
   booktitle = {Advances in Neural Information Processing Systems},
   year      = {2024}
-}
-
-@article{pascanu2025optimizers,
-  author  = {Pascanu, Razvan and Lyle, Clare and Modoranu, Ionut-Vlad and Elosegui Borras, Naima and Alistarh, Dan and Veli{\v{c}}kovi{\'c}, Petar and Chandar, Sarath and De, Soham and Martens, James},
-  title   = {Optimizers qualitatively alter solutions and we should leverage this},
-  journal = {arXiv preprint arXiv:2507.12224},
-  year    = {2025}
-}
-
-@article{sharon2024architecture,
-  author  = {Sharon, Yuval and Dar, Yehuda},
-  title   = {How do the architecture and optimizer affect representation learning? {On} the training dynamics of representations in deep neural networks},
-  journal = {arXiv preprint arXiv:2405.17377},
-  year    = {2024}
-}
-
-@inproceedings{raghu2017svcca,
-  author    = {Raghu, Maithra and Gilmer, Justin and Yosinski, Jason and Sohl-Dickstein, Jascha},
-  title     = {{SVCCA}: singular vector canonical correlation analysis for deep learning dynamics and interpretability},
-  booktitle = {Advances in Neural Information Processing Systems},
-  year      = {2017}
-}
-
-@inproceedings{morcos2018insights,
-  author    = {Morcos, Ari S. and Raghu, Maithra and Bengio, Samy},
-  title     = {Insights on representational similarity in neural networks with canonical correlation},
-  booktitle = {Advances in Neural Information Processing Systems},
-  year      = {2018}
-}
-
-@inproceedings{kornblith2019similarity,
-  author    = {Kornblith, Simon and Norouzi, Mohammad and Lee, Honglak and Hinton, Geoffrey},
-  title     = {Similarity of neural network representations revisited},
-  booktitle = {International Conference on Machine Learning},
-  year      = {2019}
-}
-
-@inproceedings{li2016convergent,
-  author    = {Li, Yixuan and Yosinski, Jason and Clune, Jeff and Lipson, Hod and Hopcroft, John},
-  title     = {Convergent learning: do different neural networks learn the same representations?},
-  booktitle = {International Conference on Learning Representations},
-  year      = {2016}
-}
-
-@inproceedings{ding2021grounding,
-  author    = {Ding, Frances and Denain, Jean-Stanislas and Steinhardt, Jacob},
-  title     = {Grounding representation similarity through statistical testing},
-  booktitle = {Advances in Neural Information Processing Systems},
-  year      = {2021}
-}
-
-@inproceedings{williams2021generalized,
-  author    = {Williams, Alex H. and Kunz, Erin and Kornblith, Simon and Linderman, Scott W.},
-  title     = {Generalized shape metrics on neural representations},
-  booktitle = {Advances in Neural Information Processing Systems},
-  year      = {2021}
 }
