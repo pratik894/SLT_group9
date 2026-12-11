@@ -29,18 +29,13 @@
 \textbf{[Anthony to do]}
 
 % [Pratik: representation-analysis part of the abstract]
-In the representation analysis we ask whether two networks trained to the same loss with different
-optimizers compute the same function. We train a 4.3M-parameter GPT on TinyStories with SGD with
-momentum, AdamW and Lion from one shared initialization and compare runs \emph{at matched held-out
-loss} against a \emph{seed-noise floor} (same optimizer, different data order), both in their
-predictions, with the Jensen--Shannon divergence, and layer by layer in their hidden representations,
-with the GULP distance. Late in training every optimizer pair is above the floor in every transformer
-block: the representation gap is $1.3$--$1.6\times$ the floor inside the network but only
-$1.1$--$1.2\times$ in the output distribution. SGD is the most different optimizer and AdamW and Lion
-are the closest pair. Of four mechanistic hypotheses only one is partly supported: the split starts
-within SGD's first 10 steps, well before it reaches its stability threshold, and it is neither
-concentrated on rare tokens nor top-down. Loss curves, and even output distributions, understate how
-much the optimizer changes what a language model learns.
+Do optimizers that reach the same loss learn the same representations? We train a 4.3M-parameter GPT on
+TinyStories with SGD with momentum, AdamW and Lion from one initialization and compare runs at matched held-out
+loss, layer by layer with the GULP distance and in their predictions with the Jensen--Shannon divergence, against
+a floor given by data-order noise. At the final matched loss, every optimizer pair is $1.3$--$1.6\times$ the floor
+inside the network but only $1.1$--$1.2\times$ at the output; SGD is the most different and AdamW--Lion the closest
+pair. The split appears within SGD's first 10 steps, before it reaches its stability threshold, and is not
+concentrated on rare tokens or in later layers. Equal loss does not imply equal features.
 \end{abstract}
 
 \section{Introduction}
