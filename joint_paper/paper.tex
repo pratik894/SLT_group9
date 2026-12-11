@@ -1,0 +1,490 @@
+\documentclass[twocolumn]{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{biblatex}
+\addbibresource{paper.bib}
+% ---- Added by Pratik for the Representation Analysis section ----
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsthm}
+\usepackage{url}
+\newtheorem{proposition}{Proposition}
+\graphicspath{{figures/}}
+\newcommand{\JS}{\mathrm{JS}}
+\newcommand{\DAB}{D_{AB}}
+\newcommand{\DAAp}{D_{AA'}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\tr}{\operatorname{tr}}
+\raggedbottom % avoid stretched gaps between paragraphs in two-column pages
+% ---- end of additions ----
+\title{Optimizer Switching and Representation Analysis}
+\author{Anthony Wang \and Pratik Bhandari}
+\begin{document}
+\maketitle
+
+% abstract here?   [Anthony's placeholder; kept as a comment]
+\begin{abstract}
+\textbf{[Anthony to do]}
+
+% [Pratik: representation-analysis part of the abstract]
+In the representation analysis we ask whether two networks trained to the same loss with different
+optimizers compute the same function. We train a 4.3M-parameter GPT on TinyStories with SGD with
+momentum, AdamW and Lion from one shared initialization and compare runs \emph{at matched held-out
+loss} against a \emph{seed-noise floor} (same optimizer, different data order), both in their
+predictions, with the Jensen--Shannon divergence, and layer by layer in their hidden representations,
+with the GULP distance. Late in training every optimizer pair is above the floor in every transformer
+block: the representation gap is $1.3$--$1.6\times$ the floor inside the network but only
+$1.1$--$1.2\times$ in the output distribution. SGD is the most different optimizer and AdamW and Lion
+are the closest pair. Of four mechanistic hypotheses only one is partly supported: the split starts
+within SGD's first 10 steps, well before it reaches its stability threshold, and it is neither
+concentrated on rare tokens nor top-down. Loss curves, and even output distributions, understate how
+much the optimizer changes what a language model learns.
+\end{abstract}
+
+\section{Introduction}
+
+The past decade has seen a massive proliferation of different optimizers used to train neural networks. Some of these optimizers such as Muon empirically produce good results but are poorly understood from a theoretical perspective. We investigated TODO
+
+% [Pratik: representation-analysis motivation]
+Statistical learning theory suggests why the choice of optimizer could matter beyond speed. An
+over-parameterized network has many global minimizers, and the optimizer's \emph{implicit bias}
+selects among them \cite{soudry2018implicit,gunasekar2018characterizing,xie2024adamw,chen2024lionlyapunov}.
+If these biases act in practice, two networks trained to the same loss with different optimizers
+could compute different functions, and loss curves would hide it. In Section~\ref{sec:rep} we test
+this on a small language model. We ask whether, \emph{at equal loss}, SGD with momentum, AdamW and
+Lion learn the same predictions and the same internal features, and if not, when and where they
+diverge. Three design choices make the question answerable. (i)~We compare runs at \emph{matched
+held-out loss}, so a slow optimizer is not mistaken for a different one. (ii)~We calibrate every
+distance against a \emph{seed-noise floor}: the distance between two runs of one optimizer that differ
+only in data order. (iii)~We compare hidden representations layer by layer with GULP
+\cite{boix2022gulp}, a metric with a prediction-based guarantee, alongside CCA, CKA and Procrustes.
+
+We find that, at equal loss, every optimizer pair differs by $1.3$--$1.6\times$ the seed floor
+inside the network but only by $1.1$--$1.2\times$ in its outputs. SGD is the most different optimizer
+and AdamW and Lion are the closest pair. The split starts within SGD's first 10 steps, and it is not
+explained by stability thresholds, by rare tokens or by a top-down spread across layers.
+
+\textbf{[Anthony to do]}
+
+\subsection{Optimizers}
+
+Stochastic gradient descent (SGD) is a commonly used method for training neural networks using an estimated gradient computed from a randomly selected subset of the training data. One extension to SGD is momentum, which was first introduced in a machine learning context by Rumelhart, Hinton and Williams.\cite{1986Natur.323..533R} When using SGD with momentum, at each iteration the update $\Delta w$ is saved and the next update is computed as a linear combination of the gradient and the previous update. The name ``momentum'' comes from physics, where the weight vector is viewed as a particle in parameter space.
+
+Another extension to SGD is Adam (short for Adaptive Moment Estimation) by Kingma and Ba, which uses exponential forgetting of both the gradients and the second moments of the gradients.\cite{kingma2017adammethodstochasticoptimization} Given parameters $w^{(t)}$ and loss $L^{(t)}$, Adam updates parameters as follows:
+
+\begin{align}
+m_w^{(t)} &:= \beta_1 m_w^{(t-1)} + (1 - \beta_1) \nabla_w L^{(t-1)} \\
+v_w^{(t)} &:= \beta_2 v_w^{(t-1)} + (1 - \beta_2) \left( \nabla_w L^{(t-1)} \right)^2 \\
+\hat{m}_w^{(t)} &= \frac{m_w^{(t)}}{1 - \beta_1^t} \\
+\hat{v}_w^{(t)} &= \frac{v_w^{(t)}}{1 - \beta_2^t} \\
+w^{(t)} &:= w^{(t-1)} - \eta \frac{\hat{m}_w^{(t)}}{\sqrt{\hat{v}_w^{(t)}} + \varepsilon}
+\end{align}
+
+One slight variant of Adam is AdamW, which adds weight decay.\cite{loshchilov2019decoupledweightdecayregularization} Weight decay is a regularization method that multiplies weights by a factor less than 1 every update. This is similar to L2 regularization but not equivalent.
+
+In late 2024, Keller Jordan introduced in a blog post the Muon optimizer which computes momentum and orthogonalizes the update matrix using Newton-Schulz.
+
+\begin{algorithm}
+\caption{Muon}
+\begin{algorithmic}[1]
+\Require Learning rate $\eta$, momentum $\mu$
+\State Initialize $B_0 \gets 0$
+\For{$t = 1, \dots$}
+    \State Compute gradient $G_t \gets \nabla_\theta \mathcal{L}_t(\theta_{t-1})$
+    \State $B_t \gets \mu B_{t-1} + G_t$
+    \State $O_t \gets \mathrm{NewtonSchulz5}(B_t)$
+    \State Update parameters $\theta_t \gets \theta_{t-1} - \eta O_t$
+\EndFor
+\State \Return $\theta_t$
+\end{algorithmic}
+\end{algorithm}
+
+TODO Lion
+
+\subsection{Related work}
+
+TODO
+
+% [Pratik: related work for the representation analysis]
+\paragraph{Implicit bias of optimizers.}
+Gradient descent converges in direction to the $\ell_2$ max-margin classifier
+\cite{soudry2018implicit}, steepest descent with respect to a general norm to the corresponding
+max-margin solution \cite{gunasekar2018characterizing}, and AdamW and Lion solve
+$\ell_\infty$-constrained problems set by their weight decay \cite{xie2024adamw,chen2024lionlyapunov}.
+This predicts that SGD should differ from the adaptive pair and that AdamW and Lion should be close.
+These are asymptotic statements about simple models at convergence, though; they do not say when a
+finite transformer run commits to a solution or whether the difference shows in its representations.
+
+\paragraph{SGD versus adaptive methods.}
+On transformers Adam is much faster than SGD, which has been attributed to heavy-tailed noise
+\cite{zhang2020adaptive}, sign-descent-like behavior \cite{kunstner2023noise}, heterogeneous Hessian
+blocks \cite{zhang2024transformers} and heavy-tailed class imbalance, where SGD is slow on rare tokens
+\cite{kunstner2024heavy}. All of these compare optimizers in loss or accuracy. Pascanu et
+al.\ \cite{pascanu2025optimizers} argue that optimizers qualitatively change solutions; we give a
+calibrated, quantitative instance for language models. Sharon and Dar \cite{sharon2024architecture}
+track CKA during SGD and Adam training of vision models, but do not compare optimizers to each other
+at matched loss or against a seed floor.
+
+\paragraph{Stability thresholds.}
+Gradient descent drives the top Hessian eigenvalue to $2/\eta$ and hovers there
+\cite{cohen2021eos,damian2023selfstab}; with heavy-ball momentum the threshold is $(2+2\beta)/\eta$, and
+for Adam the preconditioned sharpness equilibrates at $(2+2\beta_1)/((1-\beta_1)\eta)$
+\cite{cohen2022adaptive} (Appendix~\ref{app:threshold}). Whether these events time the divergence
+\emph{between} optimizers had not been tested.
+
+\paragraph{Comparing representations.}
+SVCCA, PWCCA and linear CKA \cite{raghu2017svcca,morcos2018insights,kornblith2019similarity} are
+standard, and different seeds alone already change them \cite{li2016convergent}; they can disagree with
+each other and miss functionally relevant changes \cite{ding2021grounding}. Shape metrics
+\cite{williams2021generalized} and GULP \cite{boix2022gulp} are true metrics. We use GULP for its
+operational meaning (a uniform bound on how differently ridge probes behave on two representations)
+and because its regularization $\lambda$ interpolates between CCA and CKA. To our knowledge, no prior
+work calibrates an optimizer effect against data-order noise at matched loss, layer by layer, in both
+predictions and representations.
+
+\section{Optimizer Switching}
+
+Our first set of experiments investigated the impact of switching the optimizer midway through a training run. While this is rarely done in practice, this question is of great interest because it 
+
+
+
+
+MLP, CNN, ViT, ResNet on CIFAR-10 with SGD, Adam, Lion, Muon
+
+blah
+
+
+
+provides empirical evidence that using a complicated, more compute-intensive optimizer at the start and then switching to something simpler may be a good idea in practice?
+
+Adam weirdness
+
+\section{Representation Analysis}\label{sec:rep}
+% ===== Pratik's section =====
+The switching experiments ask which optimizer decides \emph{where in weight space} training ends. Here we ask the complementary question in
+function and representation space, on a language model: \emph{at equal loss, do SGD with momentum, AdamW and Lion learn the same function, and
+if not, when and where do they diverge?} Before the main experiment we stated four hypotheses:
+\textbf{H1} the optimizers follow the same path at different speeds;
+\textbf{H2} they diverge when sharpness reaches the optimizer's stability threshold \cite{cohen2021eos,cohen2022adaptive};
+\textbf{H3} the gap is concentrated on rare tokens \cite{kunstner2024heavy};
+\textbf{H4} later layers diverge first.
+
+\subsection{Setup and method}\label{sec:rep-method}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{F3_sharpness.png}
+  \caption{\textbf{Sharpness vs stability thresholds} (median of 3 seeds, shaded min--max). Left: SGD's $\lambda_{\max}(H)$ against $3.8/\eta_t$
+  (dashed) and $2/\eta_t$ (dotted); the first onsets of SGD vs AdamW and vs Lion (vertical lines) come before SGD reaches the threshold.
+  Middle: AdamW's preconditioned sharpness hovers around $38/\eta_t$ from the start. Right: Lion has no classical threshold.}
+  \label{fig:sharp}
+\end{figure*}
+
+\paragraph{Model, data and training.}
+A nanoGPT-style decoder \cite{karpathy2022nanogpt} with 4 layers, 4 heads, width $d=256$ and context 256 (4.26M parameters) is trained on
+TinyStories \cite{eldan2023tinystories} with a 4k BPE tokenizer, batch $64\times256$ tokens, 5{,}000 steps, 200 warmup steps and cosine decay to
+10\%, no weight decay and gradient clipping at 1. Optimizers: SGD with heavy-ball momentum $\beta=0.9$, AdamW
+\cite{loshchilov2019decoupledweightdecayregularization} with $\beta=(0.9,0.95)$ and Lion \cite{chen2023lion} with $\beta=(0.9,0.99)$; peak LRs
+(SGD $0.3$, AdamW $10^{-2}$, Lion $10^{-3}$) are interior optima of a 1{,}000-step sweep (Fig.~\ref{fig:app-sweepdouble}). All 9 runs
+(3 optimizers $\times$ 3 data-order seeds) start from \emph{one} initialization, and the batch at step $t$ depends only on (seed, $t$), so runs with
+the same seed see identical batches. Each run stores 136 checkpoints, every step for the first 32 and densely up to step 512. Final held-out
+losses are AdamW $1.77$, Lion $1.91$, SGD $1.92$ (means over seeds).
+
+\paragraph{Matched loss and the seed floor.}
+On a grid of 60 loss levels from 8.21 (initialization) to 1.92 (the highest final loss), each run contributes the checkpoint whose held-out loss
+is nearest to the level; matched checkpoints differ by at most 0.08 nats. For a distance $D$,
+\begin{align*}
+\DAB(\ell)&=\tfrac13\textstyle\sum_{s} D\big(A_s(\ell),B_s(\ell)\big),\\
+\DAAp(\ell)&=\tfrac13\textstyle\sum_{s<s'} D\big(A_s(\ell),A_{s'}(\ell)\big),
+\end{align*}
+where $A_s(\ell)$ is optimizer $A$'s seed-$s$ run at loss $\ell$. The floor of a pair pools the six seed pairs of $A$ and $B$. We report
+$\DAB/\text{floor}$ and say a pair \emph{separates} when $\DAB$ exceeds both the floor mean $+2$\,sd and $1.1\times$ the floor mean at two
+consecutive levels (\emph{lastingly} if it never returns).
+
+\paragraph{Distances.}
+On 4{,}096 held-out positions shared by all checkpoints, the prediction distance is $D^{\JS}_{AB}=\E_x\JS(p_A(\cdot\mid x)\,\|\,p_B(\cdot\mid x))$.
+For representations we take the $n\times d$ residual-stream matrix at the same positions after the embedding, each block and the final LayerNorm,
+centered and scaled to $\E\|\phi(x)\|^2=1$. With $\Sigma^{-\lambda}=(\Sigma+\lambda I)^{-1}$, the plug-in GULP distance \cite{boix2022gulp} is
+\begin{equation}\label{eq:gulp}
+\begin{split}
+\hat d_\lambda^2={}&\tr\big(\Sigma_\phi^{-\lambda}\Sigma_\phi\Sigma_\phi^{-\lambda}\Sigma_\phi\big)
++\tr\big(\Sigma_\psi^{-\lambda}\Sigma_\psi\Sigma_\psi^{-\lambda}\Sigma_\psi\big)\\
+&-2\tr\big(\Sigma_\phi^{-\lambda}\Sigma_{\phi\psi}\Sigma_\psi^{-\lambda}\Sigma_{\psi\phi}\big).
+\end{split}
+\end{equation}
+It upper-bounds, uniformly over regression targets $\eta$ with $\|\eta\|_{L^2}\le1$, the $L^2$ gap between the $\lambda$-ridge predictors fit on
+$\phi$ and on $\psi$; it is invariant to orthogonal maps and isotropic scaling, satisfies the triangle inequality, approaches CCA as $\lambda\to0$
+and behaves like CKA for large $\lambda$. Our headline is $\lambda=0.1$; we also report $\lambda\in[10^{-6},1]$, CCA, linear CKA and orthogonal
+Procrustes (Appendix~\ref{app:gulp}).
+
+\paragraph{Sharpness.}
+At every checkpoint we compute $\lambda_{\max}(H)$ on a fixed batch by power iteration on Hessian--vector products, and for AdamW also the
+preconditioned $\lambda_{\max}(P^{-1}H)$. The thresholds are $3.8/\eta_t$ for SGD with $\beta=0.9$ and $38/\eta_t$ for AdamW with $\beta_1=0.9$
+(Prop.~\ref{prop:threshold}, Appendix~\ref{app:threshold}); note that $2/\eta$, the threshold without momentum, is $1.9\times$ too low.
+
+\subsection{Same loss, different representations}\label{sec:rep-main}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.66\textwidth]{G2_gulp_two_rows.png}
+  \caption{\textbf{GULP ($\lambda=0.1$) between optimizers at matched held-out loss, one panel per layer.}
+  Solid: $\DAB$ for the three optimizer pairs (mean over 3 data orders, shaded min--max). Dashed: seed floors $\DAAp$ of each optimizer.
+  Training proceeds to the right. Late in training every pair is above every floor. Breaks: no checkpoint within tolerance.}
+  \label{fig:g2}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \begin{minipage}[b]{0.6\textwidth}\centering
+    \includegraphics[width=\linewidth]{G4_lambda_sweep_baselines.png}\\
+    {\small (a)}
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.36\textwidth}\centering
+    \includegraphics[width=\linewidth]{F2_js_vs_matched_loss.png}\\
+    {\small (b)}
+  \end{minipage}
+  \caption{\textbf{(a) $\DAB/\text{floor}$ at the final matched loss across GULP's $\lambda$ and baseline metrics}, block 3 (left) and final
+  LayerNorm (right). The ratio grows with $\lambda$ and is largest for CKA: the optimizers differ mainly in high-variance directions. All bars exceed 1.
+  \textbf{(b) JS divergence of predictions at matched loss.} SGD's early detour is large (up to $\approx0.14$ nats near loss 6, against
+  floors mostly below $0.005$), but late in training all pairs are within $1.1$--$1.25\times$ the floor. Shaded: min--max over seeds.}
+  \label{fig:g4}\label{fig:js}
+\end{figure*}
+
+\begin{table}[t]
+  \centering\small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Layer & SGD--AdamW & SGD--Lion & AdamW--Lion \\
+    \midrule
+    emb      & $1.26\pm0.03$ & $1.89\pm0.02$ & $1.45\pm0.04$ \\
+    block 1  & $1.38\pm0.05$ & $1.55\pm0.01$ & $1.27\pm0.01$ \\
+    block 2  & $1.49\pm0.04$ & $1.51\pm0.02$ & $1.31\pm0.01$ \\
+    block 3  & $1.56\pm0.06$ & $1.57\pm0.01$ & $1.33\pm0.01$ \\
+    block 4  & $1.48\pm0.06$ & $1.58\pm0.01$ & $1.28\pm0.03$ \\
+    final LN & $1.27\pm0.01$ & $1.36\pm0.01$ & $1.17\pm0.01$ \\
+    \midrule
+    JS (outputs) & $1.20$ & $1.24$ & $1.10$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{$\DAB/\text{floor}$ at the final matched loss 1.92}: GULP ($\lambda=0.1$) per layer, mean $\pm$ sd over 3 data orders,
+  and the JS divergence of the predictions. In floor standard deviations the GULP gap is 2.6--18 sd in blocks 1--4 and the final LayerNorm;
+  the weak cells are the SGD--AdamW (0.8 sd) and AdamW--Lion (1.1 sd) embeddings, where the floor is wide.}
+  \label{tab:final}
+\end{table}
+
+Fig.~\ref{fig:g2} is the main result. Early in training SGD separates sharply from both adaptive methods; in mid-training the gap narrows as all
+runs learn the same coarse statistics and the floors grow; and from loss $\approx2.8$ to the end all three pairs stay above the floor band (for
+SGD--AdamW from 2.5 in block 1). The exceptions are the embeddings of SGD--AdamW and AdamW--Lion, whose ratios are $1.26$ and $1.45$ but whose floors are too wide for the band
+criterion. At the final matched loss (Table~\ref{tab:final}), two optimizers trained on the same data are $1.3$--$1.6\times$ farther apart inside
+the network than two data orders of one optimizer, with seed-to-seed spread of the ratio $\le0.06$. The ordering is the same in every block and the final layer, for every metric:
+SGD--Lion $\gtrsim$ SGD--AdamW $>$ AdamW--Lion (only in the embedding layer does AdamW--Lion exceed SGD--AdamW), as the implicit-bias picture predicts: AdamW and Lion share an $\ell_\infty$-type geometry
+\cite{xie2024adamw,chen2024lionlyapunov} and SGD has an $\ell_2$ one.
+
+
+\subsection{Where the difference lives}\label{sec:rep-where}
+
+
+
+\textbf{Inside $>$ outputs.} The gap peaks in the middle blocks (block 3: $1.33$--$1.57$; at $\lambda=1$, $1.46$--$1.96$) and shrinks at the
+final LayerNorm ($1.17$--$1.36$), which feeds the unembedding linearly; there it agrees with the JS excess of $1.10$--$1.24\times$ (Fig.~\ref{fig:js}b).
+The networks reach their outputs through measurably different intermediate features that the last layers partly reconcile, so output-based
+comparisons understate the effect.
+
+\textbf{High-variance directions.} The ratio grows monotonically with $\lambda$ (Fig.~\ref{fig:g4}a): $1.03$--$1.18$ at $\lambda=10^{-6}$
+(CCA-like), $1.2$--$2.7$ at $\lambda=1$ and $1.4$--$5.7$ for linear CKA; Procrustes is in between ($1.1$--$1.55$). Small $\lambda$ and CCA weight
+all directions equally, including the noisy low-variance tail, while large $\lambda$ and CKA weight them by variance. The optimizers therefore
+disagree mainly about the \emph{dominant} directions, exactly those a strongly regularized linear probe would use. The qualitative answer is
+metric-independent; the effect size is not, which is why we report the whole sweep.
+
+\subsection{Testing the mechanistic hypotheses}\label{sec:rep-hyp}
+
+
+\paragraph{H1 (same path, different speeds): partly supported.}
+AdamW and Lion stay close to the floor early: apart from a brief excursion in block 1 at loss 7.6--7.5 (AdamW steps 6--7, Lion steps 15--18),
+they are back at the floor at loss 7.4 and the other layers first separate only at loss 7.0--6.9, so for this pair the early path is largely shared.
+SGD is not: it is already $1.8$--$3.8\times$ the floor against the adaptive methods at the first matched level (loss 8.2, SGD step 4) and
+$2.5$--$10.9\times$ by loss 7.8 (SGD step 9)
+(Fig.~\ref{fig:app-g3}), with a matching detour in JS (Fig.~\ref{fig:js}b). In an embedding of all checkpoints by final-layer GULP, all runs trace one arc with SGD on an
+inner track (Fig.~\ref{fig:app-g6}): ``same path'' is roughly right for outputs but wrong for representations.
+
+\paragraph{H2 (stability threshold): not supported.}
+SGD's gap is already open at its first matched checkpoints (steps 4--17), when $\lambda_{\max}(H)\le0.38\times3.8/\eta_t$ (Fig.~\ref{fig:sharp}).
+SGD first reaches $3.8/\eta_t$ at step 25 in every seed (loss $\approx6.5$), after the gap has opened, and the ratio to the floor falls from then on.
+From step $\approx40$ to $\approx1000$ SGD stays mostly between $0.9$ and $1.3\times3.8/\eta_t$ (64--74\% of checkpoints), the edge-of-stability
+regime expected for heavy-ball momentum, with no coincident change in $\DAB$. AdamW's preconditioned sharpness hovers around $38/\eta_t$ from the first
+steps (median ratio 1.2--1.4 in steps 5--50), so it cannot time anything, and Lion has no threshold.
+
+\paragraph{H3 (rare tokens): not supported.}
+Restricting positions to target tokens in four training-frequency buckets ($>10^{-2}$ down to $<10^{-4}$), each subsampled to $n=432$ to remove
+GULP's sample-size bias, the final-layer SGD--AdamW ratio is $1.23$, $1.27$, $1.28$, $1.30$ from frequent to rare, against $1.29$ for all tokens;
+the profile is equally flat for every pair and layer. The rare-token mechanism \cite{kunstner2024heavy} explains why SGD is \emph{slower}, not
+where its solution differs at equal loss.
+
+\paragraph{H4 (later layers first): not supported.}
+The lasting separation of SGD--Lion begins at loss $\approx2.8$ in all six layers at once, and that of AdamW--Lion at the same level in every layer except the embedding, which never separates lastingly (Fig.~\ref{fig:app-g3}). For SGD--AdamW it
+begins at 3.3--3.4 in blocks 3--4 and the final layer, 2.8 in block 2 and 2.5 in block 1, a weak top-down trend, but the gap's size peaks in the
+middle blocks, not at the top.
+
+\paragraph{Do the differences matter?}
+GULP shows that the features differ, not that they encode different information. A smaller follow-up with model stitching \cite{lenc2015understanding,bansal2021revisiting}
+and linear probes \cite{alain2016understanding} on a 0.82M-parameter character-level model (Appendix~\ref{app:stitch}) finds both: SGD and AdamW are
+interchangeable up to an affine map, while Lion builds local character features earlier and costs $0.43$--$0.50$ nats when stitched after block 1,
+yet all three encode the next character equally well at the last block. Part of the gap is a cheap re-encoding and part is different internal computation that converges to the same output.
+
+\paragraph{Summary.}
+At equal loss the three optimizers learn representations that differ by $1.3$--$1.6\times$ the seed floor in every block, while their outputs differ
+by only $1.1$--$1.2\times$. The split starts within SGD's first 10 steps and is not explained by stability thresholds, rare tokens or a top-down spread.
+
+
+
+
+% [Pratik: limitations of the representation analysis]
+\paragraph{Limitations.}
+The representation results come from one 4.3M-parameter model, one corpus and three seeds per
+optimizer, so floor standard deviations and onset levels are uncertain; 8--10 seeds, two more model
+sizes and a second corpus would tighten them. Each optimizer is run at one tuned learning rate with no
+weight decay, so part of the ``optimizer effect'' may be an effective-step-size effect; comparing at
+several learning rates or at matched update size would separate the two. At equal loss the cosine
+schedule is at different phases for different optimizers; constant-LR runs stopped at a common loss
+would remove this. Finally, GULP bounds ridge-probe gaps rather than measuring a task gap, and our
+stitching and probe check (Appendix~\ref{app:stitch}) uses a smaller model whose optimizer ordering
+differs, so it shows that equal-loss differences \emph{can} be functional without measuring them for
+the main model.
+
+
+Task: Submit the final paper and a link to a public code repository.
+
+Length (main text): min 5 pages, expected ~8 pages, max 9 pages. Followed by references and Appendix.
+Appendix: allowed for proofs, ablations, additional observations.
+Code: a python notebook runnable on google colab has to be provided with a runnable small experiment.
+
+% TODO link to https://github.com/pratik894/SLT_group9 and make the repo public
+
+
+Graded for:
+
+    Execution of the idea (10 points): Completeness of proofs; reasonable assumptions; tightness of conditions; counterexamples as needed; justification of experimental setting; strong baselines, ablations, uncertainty reporting, compute noted; conclusions match evidence.
+    Positioning and Related Work (10 points): Precisely situates contributions vs. strongest prior art; explains why prior methods don’t already solve it.
+    Clarity (5 points): quality of the organization; succinctness of the text; quality of graphics; readability of the mathematics.
+    Novelty (5 points): New problem/technique/proof idea, or a sharp recombination yielding genuinely new insight/bounds/behavior.
+    Limitations (5 points): Candid limits (failure modes, data/compute, assumptions); proposes mitigations/tests.
+    Implications and Significance (5 points): Considers impacts/ethics when relevant; Spells out in detail non-trivial consequences to both theory and practice of machine learning; Presents experiments hinting at implications where relevant. Significance to SLT of deep learning or DL theory in general.
+
+
+
+% ===== Added by Pratik: bibliography and appendix for Representation Analysis =====
+
+% [Pratik: added so references appear; the draft had no \printbibliography]
+\clearpage % [Pratik: flush pending figures here so none land on the references page]
+\printbibliography
+
+\appendix
+\onecolumn
+
+\section{Stability thresholds for heavy-ball momentum and Adam}\label{app:threshold}
+
+
+\begin{proposition}\label{prop:threshold}
+Consider the quadratic $f(x)=\tfrac12 x^\top Hx$ with $H\succeq0$.
+\textbf{(a)} Heavy-ball momentum in PyTorch form, $v_t=\beta v_{t-1}+\nabla f(x_t)$, $x_{t+1}=x_t-\eta v_t$ with $0\le\beta<1$, is stable (iterates bounded for every start) iff
+$\eta\,\lambda_{\max}(H)<2+2\beta$. For $\beta=0.9$ the threshold on sharpness is $3.8/\eta$.
+\textbf{(b)} Adam with a frozen diagonal preconditioner $P$, $m_t=\beta_1 m_{t-1}+(1-\beta_1)\nabla f(x_t)$, $x_{t+1}=x_t-\eta P^{-1}m_t$, is stable iff
+$\eta\,\lambda_{\max}(P^{-1}H)<(2+2\beta_1)/(1-\beta_1)$. For $\beta_1=0.9$ the threshold on preconditioned sharpness is $38/\eta$.
+\end{proposition}
+\begin{proof}[Proof]
+(a) Since $\eta v_{t-1}=x_{t-1}-x_t$, we get $x_{t+1}=x_t-\eta Hx_t+\beta(x_t-x_{t-1})$, the classical heavy-ball recursion \cite{polyak1964some}. In an eigenbasis of $H$ with
+eigenvalue $\mu$ each coordinate obeys $z_{t+1}=(1+\beta-\eta\mu)z_t-\beta z_{t-1}$, with characteristic polynomial $p(r)=r^2-(1+\beta-\eta\mu)r+\beta$. Both roots lie strictly inside the unit
+disk iff (Jury criterion) $|\beta|<1$, $p(1)=\eta\mu>0$ and $p(-1)=2+2\beta-\eta\mu>0$. For $\mu=0$ the roots are $1$ and $\beta$, so the coordinate converges and stays bounded. Hence the iteration is stable iff
+$\eta\mu<2+2\beta$ for every eigenvalue, i.e.\ $\eta\lambda_{\max}(H)<2+2\beta$; at equality one root is $-1$ and for larger $\mu$ a root leaves the disk, so the coordinate
+oscillates with growing amplitude.
+(b) Now $\eta P^{-1}m_{t-1}=x_{t-1}-x_t$, so $x_{t+1}=x_t-\eta(1-\beta_1)P^{-1}Hx_t+\beta_1(x_t-x_{t-1})$. Substituting $y=P^{1/2}x$ gives the heavy-ball recursion with
+step $\eta(1-\beta_1)$, momentum $\beta_1$, and the symmetric matrix $P^{-1/2}HP^{-1/2}$, which has the same eigenvalues as $P^{-1}H$. Part (a) gives the claim, as in \cite{cohen2022adaptive}.
+\end{proof}
+
+\section{GULP: estimator and implementation}\label{app:gulp}
+Write $\Sigma_\phi=U\mathrm{diag}(s)U^\top$, $\Sigma_\psi=W\mathrm{diag}(t)W^\top$ and $C=U^\top\Sigma_{\phi\psi}W$. Then \eqref{eq:gulp} becomes
+\[
+\hat d_\lambda^2=\sum_i\Big(\frac{s_i}{s_i+\lambda}\Big)^2+\sum_j\Big(\frac{t_j}{t_j+\lambda}\Big)^2-2\sum_{i,j}\frac{C_{ij}^2}{(s_i+\lambda)(t_j+\lambda)},
+\]
+so one eigendecomposition per representation and one cross-covariance per pair give every $\lambda$; CCA, CKA and Procrustes reuse $C$. Boix-Adser\`a et al.\ \cite{boix2022gulp}
+show that this expression bounds $\sup_{\|\eta\|\le1}\E\big(\beta_\lambda^\phi(\eta)^\top\phi-\beta_\lambda^\psi(\eta)^\top\psi\big)^2$ from above, where $\beta_\lambda^\phi(\eta)$ is the
+$\lambda$-ridge regression of $\eta$ on $\phi$ (the derivation exchanges a supremum and an expectation, so the bound is not always attained). A unit test checks the closed form
+against explicit ridge solutions, invariance to orthogonal maps, scale and shift, the triangle inequality, and the ridge-prediction bound on random tasks. The plug-in error scales as
+$1/(\lambda^3\sqrt n)$ \cite{boix2022gulp}, which is why the $\lambda\le10^{-4}$ and CCA values are the noisiest. With $d=256$ and unit-trace features the average eigenvalue is
+$\approx0.004$, so $\lambda=0.1$ strongly down-weights the low-variance tail.
+
+\clearpage
+\section{Additional language-model results}\label{app:lm}
+
+\begin{figure}[!ht]
+  \centering
+  \begin{minipage}[t]{0.42\linewidth}\centering\includegraphics[width=\linewidth]{F0b_lr_sweep.png}\\{\small (a) LR sweep (1{,}000 steps).}\end{minipage}\hfill
+  \begin{minipage}[t]{0.52\linewidth}\centering\includegraphics[width=\linewidth]{F0_loss_curves.png}\\{\small (b) Held-out loss of the 9 runs.}\end{minipage}
+  \caption{Learning-rate selection and loss curves for the language model.}
+  \label{fig:app-sweepdouble}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth]{G3_layer_loss_heatmap.png}
+  \caption{\textbf{Layer $\times$ matched-loss heat map} of $(\DAB-\text{floor})/\text{floor sd}$ for GULP $\lambda=0.1$ (clipped at $\pm6$; white: no matched checkpoint).
+  SGD separates from both adaptive methods at the first steps in all layers; AdamW--Lion stays near zero until loss $\approx7$, apart from a brief excursion in block 1. The lasting gap appears in all layers at once (H4 not supported).}
+  \label{fig:app-g3}
+\end{figure}
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=0.45\linewidth]{G6_gulp_embedding.png}
+  \caption{MDS embedding of all checkpoints by GULP at the final LayerNorm. All 9 trajectories trace the same arc from the initialization (square), but SGD runs on an inner track
+  from the first steps and ends apart from the adaptive methods (stars). AdamW and Lion overlap until late.}
+  \label{fig:app-g6}
+\end{figure}
+
+\clearpage
+\section{Do the representation differences matter? Stitching and linear probes}\label{app:stitch}
+GULP says the optimizers' representations differ, but not whether the difference is only a re-encoding of the same information. We tested this with
+model stitching \cite{lenc2015understanding,bansal2021revisiting} and linear probes \cite{alain2016understanding} on a small, CPU-sized model, since the TinyStories model could not be re-run in time: a 0.82M-parameter character-level GPT on Tiny
+Shakespeare (4 layers, $d=128$, context 64, batch 32, 3{,}000 steps, warmup 100, cosine to 10\%, clip 1.0; peak LR from a 600-step sweep: SGD 1.0,
+AdamW $3\cdot10^{-3}$, Lion $10^{-3}$; one initialization, three data orders per optimizer). All runs are compared at a matched held-out loss of
+$1.57$ (largest mismatch 0.013 nats). On this model the precondition holds: the GULP ($\lambda=0.1$) gap is $1.1$--$1.4\times$ the seed floor for
+SGD--AdamW, $1.3$--$1.8\times$ for SGD--Lion and $1.3$--$2.3\times$ for AdamW--Lion across blocks, while JS is only $1.03$--$1.12\times$ the floor.
+
+\textbf{Stitching.} We feed model A's residual stream after block $k$ through an affine map into blocks $k{+}1,\dots$ of model B (both frozen). The map is
+initialized by least squares and then trained on the language-model loss for 400 Adam steps. The penalty is the held-out loss minus that of B stitched to itself
+with the same procedure, so a penalty near the seed floor means the two networks are interchangeable up to a linear map. SGD and AdamW are nearly interchangeable:
+their penalty (0.03, 0.09, 0.14, 0.02 nats after blocks 1--4) is close to that of stitching two seeds of the same optimizer (0.01--0.02, 0.06--0.08,
+0.12--0.13, 0.01). Lion is not: stitching it to either other optimizer costs 0.43--0.50 nats after block 1 and 0.32--0.35 after block 2, against
+0.01--0.21 for any same-optimizer pair, and the gap closes only near the output (0.05--0.06 vs 0.01--0.03 after block 4; Fig.~\ref{fig:app-stitch}).
+
+\textbf{Linear probes.} Multinomial logistic probes trained on half of 128 held-out sequences and tested on the other half (Fig.~\ref{fig:app-probe}) show
+what differs. After block 1, Lion already encodes the previous character (accuracy 0.91 vs 0.76 for SGD and 0.54 for AdamW) and the position within the
+word (0.89 vs 0.77, 0.66), but has largely discarded the absolute position in the context (0.51 vs 0.90, 0.93). In the deeper blocks it retains less
+about the character three positions back (0.33 vs 0.43, 0.41 after block 3). Yet after the last block all three encode the class of the next character
+equally well (0.77), consistent with their near-identical outputs. Seed-to-seed standard deviations are mostly 0.01--0.03. The same pattern holds at a second
+matched loss (1.80) and when all runs are compared at the same step (3{,}000) instead of the same loss.
+
+\textbf{Takeaway and caveats.} Part of the representation gap is a cheap re-encoding (SGD vs AdamW here) and part reflects different internal computation
+(Lion builds local character features earlier and keeps less positional and long-range information) that converges to the same output. This is a small
+character-level model, and its ordering differs from the main run, where SGD was the most distinct optimizer; we therefore treat it as evidence that equal-loss
+representation differences \emph{can} be functional, not as a measurement for the TinyStories model. Lion's seeds are also less similar to one another than
+those of the other two optimizers. Code and results: \texttt{stitching\_probes/} in the repository.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.7\textwidth]{P2_stitching.png}
+  \caption{\textbf{Model stitching at matched loss.} Penalty over B stitched to itself, for A's layers below and B's above the stitch point, with a least-squares
+  (left) or task-trained (right) affine map. Solid: cross-optimizer pairs (mean $\pm$ sd over 3 seeds and both directions); dashed: two data orders of one optimizer.
+  Stitching after the embedding is exact for every pair and is omitted.}
+  \label{fig:app-stitch}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{P1_probes.png}
+  \caption{\textbf{Linear probes on the residual stream at matched loss} (mean $\pm$ sd over 3 data orders; held-out accuracy).}
+  \label{fig:app-probe}
+\end{figure*}
+
+\end{document}
