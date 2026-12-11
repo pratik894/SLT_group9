@@ -43,23 +43,14 @@ concentrated on rare tokens or in later layers. Equal loss does not imply equal 
 The past decade has seen a massive proliferation of different optimizers used to train neural networks. Some of these optimizers such as Muon empirically produce good results but are poorly understood from a theoretical perspective. We investigated TODO
 
 % [Pratik: representation-analysis motivation]
-Statistical learning theory suggests why the choice of optimizer could matter beyond speed. An
-over-parameterized network has many global minimizers, and the optimizer's \emph{implicit bias}
-selects among them \cite{soudry2018implicit,gunasekar2018characterizing,xie2024adamw,chen2024lionlyapunov}.
-If these biases act in practice, two networks trained to the same loss with different optimizers
-could compute different functions, and loss curves would hide it. In Section~\ref{sec:rep} we test
-this on a small language model. We ask whether, \emph{at equal loss}, SGD with momentum, AdamW and
-Lion learn the same predictions and the same internal features, and if not, when and where they
-diverge. Three design choices make the question answerable. (i)~We compare runs at \emph{matched
-held-out loss}, so a slow optimizer is not mistaken for a different one. (ii)~We calibrate every
-distance against a \emph{seed-noise floor}: the distance between two runs of one optimizer that differ
-only in data order. (iii)~We compare hidden representations layer by layer with GULP
-\cite{boix2022gulp}, a metric with a prediction-based guarantee, alongside CCA, CKA and Procrustes.
-
-We find that, at equal loss, every optimizer pair differs by $1.3$--$1.6\times$ the seed floor
-inside the network but only by $1.1$--$1.2\times$ in its outputs. SGD is the most different optimizer
-and AdamW and Lion are the closest pair. The split starts within SGD's first 10 steps, and it is not
-explained by stability thresholds, by rare tokens or by a top-down spread across layers.
+Over-parameterized networks have many minimizers, and the optimizer's implicit bias selects among them
+\cite{soudry2018implicit,gunasekar2018characterizing,xie2024adamw,chen2024lionlyapunov}, so two runs at the same loss
+may compute different functions. Section~\ref{sec:rep} tests this on a small GPT trained with SGD with momentum, AdamW and
+Lion. We compare runs at \emph{matched held-out loss}, so speed is not mistaken for difference; calibrate every distance
+against a \emph{seed-noise floor} (two runs of one optimizer that differ only in data order); and compare each layer's
+representation with GULP \cite{boix2022gulp}, alongside CCA, CKA and Procrustes. At equal loss, every optimizer pair is
+$1.3$--$1.6\times$ the floor inside the network but only $1.1$--$1.2\times$ at the output; SGD is the most different
+optimizer, and the split starts within its first 10 steps, before any stability threshold is reached.
 
 \textbf{[Anthony to do]}
 
