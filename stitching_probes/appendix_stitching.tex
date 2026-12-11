@@ -1,0 +1,43 @@
+% ---- Proposed appendix section (paste before \end{document}; copy P1_probes.png and P2_stitching.png into figures/) ----
+\section{Do the representation differences matter? Stitching and linear probes}\label{app:stitch}
+GULP says the optimizers' representations differ, but not whether the difference is only a re-encoding of the same information. We tested this with
+two standard tools on a small, CPU-sized model, since the TinyStories model could not be re-run here: a 0.82M-parameter character-level GPT on Tiny
+Shakespeare (4 layers, $d=128$, context 64, batch 32, 3{,}000 steps, warmup 100, cosine to 10\%, clip 1.0; peak LR from a 600-step sweep: SGD 1.0,
+AdamW $3\cdot10^{-3}$, Lion $10^{-3}$; one initialization, three data orders per optimizer). All runs are compared at a matched held-out loss of
+$1.57$ (largest mismatch 0.013 nats). On this model the precondition holds: the GULP ($\lambda=0.1$) gap is $1.1$--$1.4\times$ the seed floor for
+SGD--AdamW, $1.3$--$1.8\times$ for SGD--Lion and $1.3$--$2.3\times$ for AdamW--Lion across blocks, while JS is only $1.03$--$1.12\times$ the floor.
+
+\textbf{Stitching.} We feed model A's residual stream after block $k$ through an affine map into blocks $k{+}1,\dots$ of model B (both frozen). The map is
+initialized by least squares and then trained on the language-model loss for 400 Adam steps. The penalty is the held-out loss minus that of B stitched to itself
+with the same procedure, so a penalty near the seed floor means the two networks are interchangeable up to a linear map. SGD and AdamW are nearly interchangeable:
+their penalty (0.03, 0.09, 0.14, 0.02 nats after blocks 1--4) is close to that of stitching two seeds of the same optimizer (0.01--0.02, 0.06--0.08,
+0.12--0.13, 0.01). Lion is not: stitching it to either other optimizer costs 0.43--0.50 nats after block 1 and 0.32--0.35 after block 2, against
+0.01--0.21 for any same-optimizer pair, and the gap closes only near the output (0.05--0.06 vs 0.01--0.03 after block 4; \cref{fig:app-stitch}).
+
+\textbf{Linear probes.} Multinomial logistic probes trained on half of 128 held-out sequences and tested on the other half (\cref{fig:app-probe}) show
+what differs. After block 1, Lion already encodes the previous character (accuracy 0.91 vs 0.76 for SGD and 0.54 for AdamW) and the position within the
+word (0.89 vs 0.77, 0.66), but has largely discarded the absolute position in the context (0.51 vs 0.90, 0.93). In the deeper blocks it retains less
+about the character three positions back (0.33 vs 0.43, 0.41 after block 3). Yet after the last block all three encode the class of the next character
+equally well (0.77), consistent with their near-identical outputs. Seed-to-seed standard deviations are mostly 0.01--0.03. The same pattern holds at a second
+matched loss (1.80) and when all runs are compared at the same step (3{,}000) instead of the same loss.
+
+\textbf{Takeaway and caveats.} Part of the representation gap is a cheap re-encoding (SGD vs AdamW here) and part reflects different internal computation
+(Lion builds local character features earlier and keeps less positional and long-range information) that converges to the same output. This is a small
+character-level model, and its ordering differs from the main run, where SGD was the most distinct optimizer; we therefore treat it as evidence that equal-loss
+representation differences \emph{can} be functional, not as a measurement for the TinyStories model. Lion's seeds are also less similar to one another than
+those of the other two optimizers. Code and results: \texttt{stitching\_probes/} in the repository.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\linewidth]{P2_stitching.png}
+  \caption{\textbf{Model stitching at matched loss.} Penalty over B stitched to itself, for A's layers below and B's above the stitch point, with a least-squares
+  (left) or task-trained (right) affine map. Solid: cross-optimizer pairs (mean $\pm$ sd over 3 seeds and both directions); dashed: two data orders of one optimizer.
+  Stitching after the embedding is exact for every pair and is omitted.}
+  \label{fig:app-stitch}
+\end{figure}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{P1_probes.png}
+  \caption{\textbf{Linear probes on the residual stream at matched loss} (mean $\pm$ sd over 3 data orders; held-out accuracy).}
+  \label{fig:app-probe}
+\end{figure}
