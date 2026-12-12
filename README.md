@@ -28,7 +28,7 @@ rare-token (H3) and later-layers-first (H4) hypotheses are not supported.
 | `run_gpu_full.sh` | The plan's original full JS configuration |
 | `run_gpu_gulp.sh` | The full TinyStories experiment on a GPU, JS and GULP sides together (`SMOKE=1` runs a 3-minute CPU check) |
 | `launch.sh`, `status.sh` | Start `run_gpu_gulp.sh` in the background on a server so it survives logout (log in `run.log`), and check on it |
-| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json`, the switching figures F4c (one per architecture), the basin figures F7 to F12 and the summary figures H1 to H5, S1 and S2 (each also as `*_cropped.png` without title) |
+| `figures/` | CPU-scale figures F0-F3, F6 for the Oct 30 checkpoint, plus `analysis.json` / `summary.json`, the switching figures F4c (one per architecture), the basin figures F7 to F12 and the summary figures H1 to H5, S1, S2 and A1 (each also as `*_cropped.png` without title) |
 | `figures_gulp_smoke/` | G1-G7 from the CPU smoke test of the GULP pipeline |
 | `results_gpu_run1/figures_full/` | First full GPU run (sparse early checkpoints, so early matched-loss points are confounded) |
 | `results_gpu_v2/figures_v2/` | **Final GPU run**: all F and G figures, `analysis.json`, `gulp_analysis.json`, `gulp_summary.json`, per-run logs |
@@ -58,7 +58,7 @@ scripts to regenerate them.
 - `switch.py`: the same experiment on the MLP, vision transformer and ResNet of `basin.py`
 - `basin.py`, `basin_fig.py`: when training commits to a basin: LR regimes, warmup, optimizer pulses and kicks on a small CNN, MLP, vision transformer and ResNet (figures F7 to F12)
 - `basin_highlights.py`, `cnn_switch_highlights.py`: one-finding-per-figure summaries of the basin (H1 to H5) and switching (S1, S2) results
-- `alternate.py`: two optimizers taking turns, one step each, on the CNN
+- `alternate.py`, `alternate_table.py`: two optimizers taking turns, one step each, on the CNN, and its summary table A1
 
 ## Setup
 `uv sync` (add `--extra tinystories` for TinyStories), then run all modules from the repo root,
@@ -211,7 +211,28 @@ has not reached train loss 0.5 after 20,000 steps). Two variants:
 - **States that see every step (`--see_all`).** Every optimizer updates its state on every step and
   only the one whose turn it is moves the weights.
 
-Results (`results/alternate/`, at 1x and 0.25x of every optimizer's learning rate):
+Results (`results/alternate/`, at 1x and 0.25x of every optimizer's learning rate). Steps to the
+end loss / test loss there, mean over the runs that reached it (also as `figures/A1_alternating.png`):
+
+| Schedule | Stale states, 1x LR | Stale states, 0.25x LR | States that see every step, 1x LR | States that see every step, 0.25x LR |
+| --- | --- | --- | --- | --- |
+| **One optimizer alone** | | | | |
+| SGD+mom | 2,593 / 0.80 | 8,420 / 0.81 | 2,593 / 0.80 | 8,420 / 0.81 |
+| Adam | 1,607 / 0.86 | 2,967 / 0.79 | 1,607 / 0.86 | 2,967 / 0.79 |
+| Lion | 1,920 / 0.79 | 4,773 / 0.79 | 1,920 / 0.79 | 4,773 / 0.79 |
+| Muon | 907 / 0.79 | 1,673 / 0.77 | 907 / 0.79 | 1,673 / 0.77 |
+| **Taking turns with a copy of itself** | | | | |
+| SGD+mom | 2,513 / 0.81 | 8,187 / 0.81 | 2,593 / 0.80 | 8,420 / 0.81 |
+| Adam | 2,553 / 0.88 | 4,493 / 0.77 | 1,607 / 0.86 | 2,967 / 0.79 |
+| Lion | never | never | 1,920 / 0.79 | 4,773 / 0.79 |
+| Muon | 1,160 / 0.86 | 1,873 / 0.77 | 907 / 0.79 | 1,673 / 0.77 |
+| **Two different optimizers taking turns** | | | | |
+| SGD+mom and Adam | 16,980 / 1.35 (1 of 6 runs) | never | 1,727 / 0.82 | 4,100 / 0.79 |
+| SGD+mom and Lion | never | never | 1,800 / 0.80 | 5,680 / 0.80 |
+| SGD+mom and Muon | never | 3,307 / 0.76 | 1,023 / 0.76 | 2,480 / 0.74 |
+| Adam and Lion | 5,143 / 0.95 | 5,947 / 0.81 | 1,393 / 0.80 | 3,503 / 0.79 |
+| Adam and Muon | never | 2,510 / 0.74 | 1,037 / 0.78 | 2,037 / 0.74 |
+| Lion and Muon | never | 14,710 / 0.86 | 987 / 0.75 | 2,307 / 0.74 |
 
 - **With stale states most mixes fail.** SGD with Adam or with Lion does not reach the end loss at
   either learning rate. Mixes with Muon blow up or stall at 1x and train at 0.25x. Only Adam with
@@ -236,6 +257,7 @@ About 40 minutes per run on one GPU:
 
     uv run python -m p46.alternate                         # stale states -> results/alternate/cnn_lr1.json
     uv run python -m p46.alternate --see_all --lr_scale 0.25
+    uv run python -m p46.alternate_table                   # figures/A1_alternating.png and the table above
 
 ## Which script makes what in the checkpoint report
 | Report item | Produced by |
